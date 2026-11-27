@@ -41,7 +41,7 @@ impl CodeEditorState {
 
         // Editor Top Bar
         ui.horizontal(|ui| {
-            let run_label = if sim_running { "⏸ Pause" } else { "▶ Run" };
+            let run_label = if sim_running { "Pause" } else { "Run" };
             let run_btn = egui::Button::new(
                 egui::RichText::new(run_label)
                     .strong()
@@ -53,13 +53,13 @@ impl CodeEditorState {
                 Color32::from_rgb(52, 132, 76)
             });
 
-            if ui.add(run_btn).on_hover_text("Simulation starten/pausieren (Space)").clicked() {
+            if ui.add(run_btn).on_hover_text("Start / pause simulation (Space)").clicked() {
                 action.toggle_run = true;
             }
-            if ui.button("⏭ Step").on_hover_text("Einzelschritt simulieren").clicked() {
+            if ui.button("Step").on_hover_text("Single simulation step").clicked() {
                 action.step_once = true;
             }
-            if ui.button("⏹ Reset").on_hover_text("Simulation zurücksetzen").clicked() {
+            if ui.button("Reset").on_hover_text("Reset simulation state").clicked() {
                 action.reset_sim = true;
             }
 
@@ -87,7 +87,7 @@ impl CodeEditorState {
 
             // Quick Autocomplete / Pin Insertion menu
             if let Some(b) = board {
-                ui.menu_button("⚡ Pin einfügen", |ui| {
+                ui.menu_button("Insert Pin", |ui| {
                     ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                         for pin in &b.pins {
                             let label = format!("{} (ID {})", pin.name, pin.id);
@@ -172,14 +172,14 @@ impl CodeEditorState {
 
     pub fn show_serial_monitor(&mut self, ui: &mut Ui, entries: &[SerialEntry], clear_req: &mut bool) {
         ui.horizontal(|ui| {
-            ui.label("🔍");
+            ui.label("Filter:");
             ui.add(
                 TextEdit::singleline(&mut self.filter_serial)
-                    .hint_text("Filter Serial Output...")
+                    .hint_text("Filter serial output...")
                     .desired_width(140.0),
             );
-            ui.checkbox(&mut self.auto_scroll_serial, "Auto-Scroll");
-            if ui.button("🗑 Clear").clicked() {
+            ui.checkbox(&mut self.auto_scroll_serial, "Auto-scroll");
+            if ui.button("Clear").clicked() {
                 *clear_req = true;
             }
         });
@@ -193,7 +193,7 @@ impl CodeEditorState {
             .show(ui, |ui| {
                 if entries.is_empty() {
                     ui.label(
-                        egui::RichText::new("Noch keine seriellen Ausgaben. Drücke ▶ Run oder Space.")
+                        egui::RichText::new("No serial output yet. Press Run or Space.")
                             .italics()
                             .weak(),
                     );

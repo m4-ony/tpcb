@@ -33,12 +33,12 @@ pub enum DockTab {
 impl DockTab {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Assets => "📦 Assets",
-            Self::PinList => "📌 Pin-Liste",
-            Self::Viewport3D => "🎛 3D Viewport",
-            Self::Properties => "⚙ Properties",
-            Self::SerialMonitor => "📟 Serial Monitor",
-            Self::CodeEditor => "📝 Code-Editor",
+            Self::Assets => "Assets",
+            Self::PinList => "Pins",
+            Self::Viewport3D => "3D Viewport",
+            Self::Properties => "Properties",
+            Self::SerialMonitor => "Serial Monitor",
+            Self::CodeEditor => "Code Editor",
         }
     }
 }
@@ -312,10 +312,10 @@ impl TabViewer for TpcbTabViewer<'_> {
 impl TpcbTabViewer<'_> {
     fn ui_assets(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label("🔍");
+            ui.label("Search:");
             ui.add(
                 egui::TextEdit::singleline(&mut self.ws.search_assets)
-                    .hint_text("Board / Bauteil suchen..."),
+                    .hint_text("Filter boards or components..."),
             );
         });
         ui.separator();
@@ -326,7 +326,7 @@ impl TpcbTabViewer<'_> {
             .id_salt("assets_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                egui::CollapsingHeader::new(RichText::new("🖥 Mikrocontroller-Boards").strong())
+                egui::CollapsingHeader::new(RichText::new("Boards").strong())
                     .default_open(true)
                     .show(ui, |ui| {
                         for board in self.registry.boards.values() {
@@ -344,15 +344,14 @@ impl TpcbTabViewer<'_> {
                                 self.project.scene.wires.clear();
                                 self.sim.reset(self.project, self.registry);
                                 self.ws.clear_selection();
-                                self.ws.status_message =
-                                    format!("Board gewechselt auf {}.", board.name);
+                                self.ws.status_message = format!("Active board: {}", board.name);
                             }
                         }
                     });
 
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Komponenten (Drag & Drop in 3D oder Klick '+')")
+                    RichText::new("Components (drag into viewport or click +)")
                         .small()
                         .weak(),
                 );
@@ -388,9 +387,15 @@ impl TpcbTabViewer<'_> {
                                     if drag_resp.drag_started() {
                                         self.ws.dragging_comp_asset = Some(comp.id.clone());
                                     }
-                                    if drag_resp.double_clicked() || ui.small_button("➕").on_hover_text("In Szene einfügen").clicked() {
+                                    if drag_resp.double_clicked()
+                                        || ui
+                                            .small_button("+")
+                                            .on_hover_text("Add to scene")
+                                            .clicked()
+                                    {
                                         self.undo_stack.push(self.project.scene.clone());
-                                        let offset = (self.project.scene.components.len() as f32) * 0.008;
+                                        let offset =
+                                            (self.project.scene.components.len() as f32) * 0.008;
                                         let pos = [0.032, 0.0, -0.016 + (offset % 0.045)];
                                         let id = self.project.scene.add_component(
                                             &comp.id,
@@ -398,8 +403,10 @@ impl TpcbTabViewer<'_> {
                                             pos,
                                         );
                                         self.ws.selected_component = Some(id);
-                                        self.ws.status_message =
-                                            format!("{} platziert (G = Bewegen, R = Rotieren).", comp.name);
+                                        self.ws.status_message = format!(
+                                            "Placed {} (G = Move, R = Rotate).",
+                                            comp.name
+                                        );
                                     }
                                 });
                             }
@@ -411,20 +418,23 @@ impl TpcbTabViewer<'_> {
     fn ui_pin_list(&mut self, ui: &mut Ui) {
         if !self.pin_analysis.conflicts.is_empty() {
             for conflict in &self.pin_analysis.conflicts {
-                ui.colored_label(theme::PIN_CONFLICT_RED, format!("⚠ {conflict}"));
+                ui.colored_label(theme::PIN_CONFLICT_RED, format!("[CONFLICT] {conflict}"));
             }
             ui.separator();
         }
 
         let Some(board) = self.registry.board(&self.project.scene.board_id) else {
-            ui.label("Kein Board geladen.");
+            ui.label("No board loaded.");
             return;
         };
 
         ui.horizontal(|ui| {
-            ui.colored_label(theme::PIN_FREE_GREEN, "● Frei");
-            ui.colored_label(theme::PIN_USED_BLUE, "● Belegt");
-            ui.colored_label(theme::PIN_CONFLICT_RED, "● Konflikt");
+            draw_status_dot(ui, theme::PIN_FREE_GREEN);
+            ui.label("Free");
+            draw_status_dot(ui, theme::PIN_USED_BLUE);
+            ui.label("Used");
+            draw_status_dot(ui, theme::PIN_CONFLICT_RED);
+            ui.label("Conflict");
         });
         ui.separator();
 
@@ -440,11 +450,11 @@ impl TpcbTabViewer<'_> {
                         .unwrap_or(&PinUsageStatus::Free);
 
                     let (dot_col, badge) = match status {
-                        PinUsageStatus::Free => (theme::PIN_FREE_GREEN, "Frei"),
-                        PinUsageStatus::Used(_) => (theme::PIN_USED_BLUE, "Belegt"),
+                        PinUsageStatus::Free => (theme::PIN_FREE_GREEN, "FREE"),
+                        PinUsageStatus::Used(_) => (theme::PIN_USED_BLUE, "USED"),
                         PinUsageStatus::Power => (theme::PIN_POWER_ORANGE, "PWR"),
                         PinUsageStatus::Ground => (Color32::from_rgb(150, 155, 165), "GND"),
-                        PinUsageStatus::Conflict(_) => (theme::PIN_CONFLICT_RED, "KONFLIKT"),
+                        PinUsageStatus::Conflict(_) => (theme::PIN_CONFLICT_RED, "ERR"),
                     };
 
                     let sim_high = self
@@ -455,13 +465,13 @@ impl TpcbTabViewer<'_> {
 
                     let selected = self.ws.selected_board_pin == Some(pin.id);
                     ui.horizontal(|ui| {
-                        ui.colored_label(dot_col, "●");
+                        draw_status_dot(ui, dot_col);
                         let resp = ui.selectable_label(
                             selected,
-                            format!("{:<7} [{}]", pin.name, badge),
+                            format!("{:<7} [{badge}]", pin.name),
                         );
                         if sim_high {
-                            ui.colored_label(Color32::from_rgb(110, 250, 165), "⚡HIGH");
+                            ui.colored_label(Color32::from_rgb(110, 250, 165), "HIGH");
                         }
                         if resp.clicked() {
                             self.ws.selected_board_pin = Some(pin.id);
@@ -471,7 +481,7 @@ impl TpcbTabViewer<'_> {
                             }
                         }
                         resp.on_hover_text(format!(
-                            "ID: {}\nFunktionen: {}",
+                            "ID: {}\nFunctions: {}",
                             pin.id,
                             pin.functions.join(", ")
                         ));
@@ -518,7 +528,7 @@ impl TpcbTabViewer<'_> {
                 ui.separator();
                 ui.colored_label(
                     Color32::from_rgb(255, 215, 75),
-                    "🔌 Ziel-Pin anklicken (Esc = Abbruch)",
+                    "Wire Mode: select target pin (Esc to cancel)",
                 );
             }
         });
@@ -785,10 +795,10 @@ impl TpcbTabViewer<'_> {
                             .map(|s| s.level * board.power.logic_v)
                             .unwrap_or(0.0);
                         response.on_hover_ui_at_pointer(|ui| {
-                            ui.strong(format!("📌 {} (Pin {})", pin.name, pin.id));
-                            ui.label(format!("Funktionen: {}", pin.functions.join(", ")));
-                            ui.label(format!("Live-Pegel: {lvl:.2} V"));
-                            ui.small("Klicken zum Verkabeln");
+                            ui.strong(format!("{} (Pin {})", pin.name, pin.id));
+                            ui.label(format!("Functions: {}", pin.functions.join(", ")));
+                            ui.label(format!("Voltage: {lvl:.2} V"));
+                            ui.small("Click to start/end wire");
                         });
                     }
                 }
@@ -807,8 +817,8 @@ impl TpcbTabViewer<'_> {
                         && let Some(cp) = def.find_pin(pin_id)
                     {
                         response.on_hover_ui_at_pointer(|ui| {
-                            ui.strong(format!("🔌 {} → {}", inst.label, cp.name));
-                            ui.small("Klicken zum Verbinden mit Board-Pin");
+                            ui.strong(format!("{} : {}", inst.label, cp.name));
+                            ui.small("Click to wire");
                         });
                     }
                 }
@@ -845,8 +855,8 @@ impl TpcbTabViewer<'_> {
                         .iter_mut()
                         .find(|c| c.instance_id == cid)
                     {
-                        ui.heading(format!("🔧 {}", inst.label));
-                        ui.label(RichText::new(format!("Typ-ID: {}", inst.comp_id)).weak());
+                        ui.heading(&inst.label);
+                        ui.label(RichText::new(format!("Type: {}", inst.comp_id)).weak());
                         ui.separator();
 
                         ui.horizontal(|ui| {
@@ -896,9 +906,9 @@ impl TpcbTabViewer<'_> {
                             if def.sim.kind == SimType::Button {
                                 ui.add_space(4.0);
                                 let btn_txt = if inst.pressed {
-                                    "🟢 Taster GEDRÜCKT (Loslassen)"
+                                    "State: PRESSED (Release)"
                                 } else {
-                                    "🔘 Taster betätigen (Drücken)"
+                                    "State: RELEASED (Press)"
                                 };
                                 if ui.button(btn_txt).clicked() {
                                     inst.pressed = !inst.pressed;
@@ -908,7 +918,7 @@ impl TpcbTabViewer<'_> {
 
                         ui.add_space(8.0);
                         if ui
-                            .button(RichText::new("🗑 Komponente löschen").color(theme::PIN_CONFLICT_RED))
+                            .button(RichText::new("Delete Component").color(theme::PIN_CONFLICT_RED))
                             .clicked()
                         {
                             delete_req = true;
@@ -927,19 +937,19 @@ impl TpcbTabViewer<'_> {
                     && let Some(board) = self.registry.board(&self.project.scene.board_id)
                     && let Some(pin) = board.find_pin(pid)
                 {
-                    ui.heading(format!("📌 {}", pin.name));
-                    ui.label(format!("Pin-ID: {}", pin.id));
-                    ui.label(format!("Typ: {:?}", pin.kind));
-                    ui.label(format!("Funktionen: {}", pin.functions.join(", ")));
+                    ui.heading(&pin.name);
+                    ui.label(format!("Pin ID: {}", pin.id));
+                    ui.label(format!("Kind: {:?}", pin.kind));
+                    ui.label(format!("Functions: {}", pin.functions.join(", ")));
                     if let Some(bus) = &pin.bus {
-                        ui.label(format!("Bus-Zuordnung: {bus}"));
+                        ui.label(format!("Bus: {bus}"));
                     }
                     if let Some(ps) = self.sim.pin_states.get(&pid) {
                         ui.separator();
-                        ui.strong("Live-Zustand");
-                        ui.label(format!("Modus: {:?}", ps.mode));
+                        ui.strong("Live State");
+                        ui.label(format!("Mode: {:?}", ps.mode));
                         ui.label(format!(
-                            "Spannung: {:.2} V ({:.0}%)",
+                            "Voltage: {:.2} V ({:.0}%)",
                             ps.level * board.power.logic_v,
                             ps.level * 100.0
                         ));
@@ -948,7 +958,7 @@ impl TpcbTabViewer<'_> {
                 }
 
                 // 3. Default Project & Wiring Overview
-                ui.heading("📋 Projekt-Übersicht");
+                ui.heading("Project Overview");
                 ui.horizontal(|ui| {
                     ui.label("Name:");
                     ui.text_edit_singleline(&mut self.project.manifest.name);
@@ -956,30 +966,30 @@ impl TpcbTabViewer<'_> {
                 if let Some(b) = self.registry.board(&self.project.scene.board_id) {
                     ui.label(format!("Board: {} ({})", b.name, b.vendor));
                     ui.label(format!(
-                        "Logikpegel: {:.1} V | Max: {} mA",
+                        "Logic: {:.1} V | Max: {} mA",
                         b.power.logic_v, b.power.max_ma
                     ));
                 }
                 ui.label(format!(
-                    "Platzierte Bauteile: {}",
+                    "Components: {}",
                     self.project.scene.components.len()
                 ));
-                ui.label(format!("Aktive Kabel: {}", self.project.scene.wires.len()));
+                ui.label(format!("Wires: {}", self.project.scene.wires.len()));
 
                 if !self.project.scene.wires.is_empty() {
                     ui.separator();
-                    ui.strong("🔌 Kabel-Liste");
+                    ui.strong("Netlist / Wires");
                     let mut remove_wid = None;
                     for w in &self.project.scene.wires {
                         ui.horizontal(|ui| {
                             let sel = self.ws.selected_wire == Some(w.id);
                             if ui
-                                .selectable_label(sel, format!("Kabel #{}", w.id))
+                                .selectable_label(sel, format!("Wire #{}", w.id))
                                 .clicked()
                             {
                                 self.ws.selected_wire = Some(w.id);
                             }
-                            if ui.small_button("✖").clicked() {
+                            if ui.small_button("x").clicked() {
                                 remove_wid = Some(w.id);
                             }
                         });
@@ -1027,7 +1037,12 @@ impl TpcbTabViewer<'_> {
         }
         if act.reset_sim {
             self.sim.reset(self.project, self.registry);
-            self.ws.status_message = "Simulation auf t = 0.00s zurückgesetzt.".to_string();
+            self.ws.status_message = "Simulation reset to t = 0.00s.".to_string();
         }
     }
+}
+
+fn draw_status_dot(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.0, color);
 }

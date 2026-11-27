@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     T-PCB Build, Run & Verification Script (PowerShell)
 .DESCRIPTION
@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
 function Write-Step([string]$Message) {
-    Write-Host "`n══► $Message" -ForegroundColor Cyan
+    Write-Host "[tpcb] $Message" -ForegroundColor Cyan
 }
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {

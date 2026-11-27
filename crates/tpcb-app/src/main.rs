@@ -225,31 +225,31 @@ impl eframe::App for TpcbApp {
         egui::Panel::top("tpcb_top_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.label(
-                    RichText::new("⚡ T-PCB")
+                    RichText::new("T-PCB")
                         .strong()
                         .color(Color32::from_rgb(120, 175, 255)),
                 );
                 ui.separator();
 
                 ui.menu_button("File", |ui| {
-                    if ui.button("🆕 Neues leeres Projekt").clicked() {
+                    if ui.button("New Project").clicked() {
                         self.load_project_instance(Project::default(), None);
                         ui.close();
                     }
-                    if ui.button("📂 Projekt öffnen... (Ctrl+O)").clicked() {
+                    if ui.button("Open... (Ctrl+O)").clicked() {
                         self.action_open_file();
                         ui.close();
                     }
-                    if ui.button("💾 Speichern (Ctrl+S)").clicked() {
+                    if ui.button("Save (Ctrl+S)").clicked() {
                         self.action_save_file(false);
                         ui.close();
                     }
-                    if ui.button("💾 Speichern unter...").clicked() {
+                    if ui.button("Save As...").clicked() {
                         self.action_save_file(true);
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("📊 Stückliste (BOM) als CSV exportieren...").clicked() {
+                    if ui.button("Export BOM (CSV)...").clicked() {
                         self.action_export_bom();
                         ui.close();
                     }
@@ -259,7 +259,7 @@ impl eframe::App for TpcbApp {
                     if ui
                         .add_enabled(
                             self.undo_stack.can_undo(),
-                            egui::Button::new("↩ Undo (Ctrl+Z)"),
+                            egui::Button::new("Undo (Ctrl+Z)"),
                         )
                         .clicked()
                         && let Some(prev) = self.undo_stack.undo(&self.project.scene)
@@ -270,7 +270,7 @@ impl eframe::App for TpcbApp {
                     if ui
                         .add_enabled(
                             self.undo_stack.can_redo(),
-                            egui::Button::new("↪ Redo (Ctrl+Y)"),
+                            egui::Button::new("Redo (Ctrl+Y)"),
                         )
                         .clicked()
                         && let Some(next) = self.undo_stack.redo(&self.project.scene)
@@ -279,7 +279,7 @@ impl eframe::App for TpcbApp {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("🧹 Alle Kabel entfernen").clicked() {
+                    if ui.button("Clear All Wires").clicked() {
                         self.undo_stack.push(self.project.scene.clone());
                         self.project.scene.wires.clear();
                         ui.close();
@@ -287,54 +287,54 @@ impl eframe::App for TpcbApp {
                 });
 
                 ui.menu_button("View", |ui| {
-                    if ui.button("🎯 Kamera zurücksetzen (F)").clicked() {
+                    if ui.button("Reset Camera (F)").clicked() {
                         self.workspace_ui.camera.reset_isometric();
                         ui.close();
                     }
-                    if ui.button("📐 Dock-Layout wiederherstellen").clicked() {
+                    if ui.button("Reset Dock Layout").clicked() {
                         self.workspace_ui.reset_layout();
                         ui.close();
                     }
-                    ui.checkbox(&mut self.workspace_ui.show_pin_labels, "3D Pin-Beschriftung");
+                    ui.checkbox(&mut self.workspace_ui.show_pin_labels, "3D Pin Labels");
                 });
 
                 ui.menu_button("Simulate", |ui| {
                     let lbl = if self.sim.running {
-                        "⏸ Pause (Space)"
+                        "Pause (Space)"
                     } else {
-                        "▶ Start (Space)"
+                        "Start (Space)"
                     };
                     if ui.button(lbl).clicked() {
                         self.sim.toggle_play(&self.project, &self.registry);
                         ui.close();
                     }
-                    if ui.button("⏭ Einzelschritt").clicked() {
+                    if ui.button("Step").clicked() {
                         self.sim.step_once(&self.project, &self.registry);
                         ui.close();
                     }
-                    if ui.button("⏹ Zurücksetzen").clicked() {
+                    if ui.button("Reset").clicked() {
                         self.sim.reset(&self.project, &self.registry);
                         ui.close();
                     }
                 });
 
                 ui.menu_button("Examples", |ui| {
-                    if ui.button("💡 1. ESP32 Blink Starter").clicked() {
+                    if ui.button("1. ESP32 Blink").clicked() {
                         self.load_project_instance(Project::starter_blink(), None);
                         ui.close();
                     }
-                    if ui.button("🔘 2. Taster + LED (Digital Input)").clicked() {
+                    if ui.button("2. Button + LED (Digital Input)").clicked() {
                         self.load_project_instance(Project::starter_button_led(), None);
                         ui.close();
                     }
-                    if ui.button("🌈 3. RGB-LED PWM + Servo SG90").clicked() {
+                    if ui.button("3. RGB LED PWM + Servo SG90").clicked() {
                         self.load_project_instance(Project::starter_rgb_pwm(), None);
                         ui.close();
                     }
                 });
 
                 ui.menu_button("Help", |ui| {
-                    if ui.button("ℹ Über T-PCB & Shortcuts").clicked() {
+                    if ui.button("About & Shortcuts").clicked() {
                         self.show_about = true;
                         ui.close();
                     }
@@ -343,21 +343,21 @@ impl eframe::App for TpcbApp {
                 ui.separator();
 
                 // Inline Transport Controls
-                let play_txt = if self.sim.running { "⏸ Pause" } else { "▶ Play" };
+                let play_txt = if self.sim.running { "Pause" } else { "Play" };
                 if ui.button(RichText::new(play_txt).strong()).clicked() {
                     if !self.sim.running && self.sim.sim_time_ms == 0.0 {
                         self.sim.reset(&self.project, &self.registry);
                     }
                     self.sim.toggle_play(&self.project, &self.registry);
                 }
-                if ui.button("⏹").on_hover_text("Reset Simulation").clicked() {
+                if ui.button("Reset").on_hover_text("Reset simulation").clicked() {
                     self.sim.reset(&self.project, &self.registry);
                 }
 
                 ui.label("Speed:");
                 for spd in [0.5_f32, 1.0, 10.0, 100.0] {
                     let active = (self.sim.time_scale - spd).abs() < 0.01;
-                    if ui.selectable_label(active, format!("{spd}×")).clicked() {
+                    if ui.selectable_label(active, format!("{spd}x")).clicked() {
                         self.sim.time_scale = spd;
                     }
                 }
@@ -386,11 +386,11 @@ impl eframe::App for TpcbApp {
                     );
                     ui.separator();
                     if analysis.conflicts.is_empty() {
-                        ui.colored_label(Color32::from_rgb(90, 210, 120), "✔ Keine Pin-Konflikte");
+                        ui.colored_label(Color32::from_rgb(90, 210, 120), "OK (0 Conflicts)");
                     } else {
                         ui.colored_label(
                             Color32::from_rgb(245, 85, 85),
-                            format!("⚠ {} Konflikt(e)", analysis.conflicts.len()),
+                            format!("{} Conflict(s)", analysis.conflicts.len()),
                         );
                     }
                 });
