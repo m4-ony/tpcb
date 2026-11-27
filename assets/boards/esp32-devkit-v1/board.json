@@ -1,0 +1,758 @@
+{
+  "id": "esp32-devkit-v1",
+  "name": "ESP32 DevKit V1",
+  "vendor": "Espressif",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": 100,
+      "name": "3V3",
+      "kind": "power",
+      "anchor": "3v3",
+      "functions": [
+        "3.3V_OUT"
+      ],
+      "bus": null,
+      "voltage": 3.3
+    },
+    {
+      "id": 36,
+      "name": "GPIO36",
+      "kind": "input_only",
+      "anchor": "gpio36",
+      "functions": [
+        "ADC1_CH0",
+        "VP"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 39,
+      "name": "GPIO39",
+      "kind": "input_only",
+      "anchor": "gpio39",
+      "functions": [
+        "ADC1_CH3",
+        "VN"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 34,
+      "name": "GPIO34",
+      "kind": "input_only",
+      "anchor": "gpio34",
+      "functions": [
+        "ADC1_CH6"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 35,
+      "name": "GPIO35",
+      "kind": "input_only",
+      "anchor": "gpio35",
+      "functions": [
+        "ADC1_CH7"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 32,
+      "name": "GPIO32",
+      "kind": "gpio",
+      "anchor": "gpio32",
+      "functions": [
+        "GPIO",
+        "ADC1_CH4",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 33,
+      "name": "GPIO33",
+      "kind": "gpio",
+      "anchor": "gpio33",
+      "functions": [
+        "GPIO",
+        "ADC1_CH5",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 25,
+      "name": "GPIO25",
+      "kind": "gpio",
+      "anchor": "gpio25",
+      "functions": [
+        "GPIO",
+        "DAC1"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 26,
+      "name": "GPIO26",
+      "kind": "gpio",
+      "anchor": "gpio26",
+      "functions": [
+        "GPIO",
+        "DAC2"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 27,
+      "name": "GPIO27",
+      "kind": "gpio",
+      "anchor": "gpio27",
+      "functions": [
+        "GPIO",
+        "ADC2_CH7"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 14,
+      "name": "GPIO14",
+      "kind": "gpio",
+      "anchor": "gpio14",
+      "functions": [
+        "GPIO",
+        "HSPI_CLK"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 12,
+      "name": "GPIO12",
+      "kind": "gpio",
+      "anchor": "gpio12",
+      "functions": [
+        "GPIO",
+        "HSPI_MISO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 13,
+      "name": "GPIO13",
+      "kind": "gpio",
+      "anchor": "gpio13",
+      "functions": [
+        "GPIO",
+        "HSPI_MOSI"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 103,
+      "name": "GND_L",
+      "kind": "ground",
+      "anchor": "gnd_l",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 101,
+      "name": "VIN",
+      "kind": "power",
+      "anchor": "vin",
+      "functions": [
+        "5V_VIN"
+      ],
+      "bus": null,
+      "voltage": 5.0
+    },
+    {
+      "id": 102,
+      "name": "GND",
+      "kind": "ground",
+      "anchor": "gnd",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 23,
+      "name": "GPIO23",
+      "kind": "gpio",
+      "anchor": "gpio23",
+      "functions": [
+        "GPIO",
+        "VSPI_MOSI"
+      ],
+      "bus": "SPI0_MOSI",
+      "voltage": null
+    },
+    {
+      "id": 22,
+      "name": "GPIO22",
+      "kind": "gpio",
+      "anchor": "gpio22",
+      "functions": [
+        "GPIO",
+        "I2C_SCL"
+      ],
+      "bus": "I2C0_SCL",
+      "voltage": null
+    },
+    {
+      "id": 1,
+      "name": "GPIO1",
+      "kind": "gpio",
+      "anchor": "gpio1",
+      "functions": [
+        "GPIO",
+        "UART0_TX"
+      ],
+      "bus": "UART0_TX",
+      "voltage": null
+    },
+    {
+      "id": 3,
+      "name": "GPIO3",
+      "kind": "gpio",
+      "anchor": "gpio3",
+      "functions": [
+        "GPIO",
+        "UART0_RX"
+      ],
+      "bus": "UART0_RX",
+      "voltage": null
+    },
+    {
+      "id": 21,
+      "name": "GPIO21",
+      "kind": "gpio",
+      "anchor": "gpio21",
+      "functions": [
+        "GPIO",
+        "I2C_SDA"
+      ],
+      "bus": "I2C0_SDA",
+      "voltage": null
+    },
+    {
+      "id": 19,
+      "name": "GPIO19",
+      "kind": "gpio",
+      "anchor": "gpio19",
+      "functions": [
+        "GPIO",
+        "VSPI_MISO",
+        "PWM"
+      ],
+      "bus": "SPI0_MISO",
+      "voltage": null
+    },
+    {
+      "id": 18,
+      "name": "GPIO18",
+      "kind": "gpio",
+      "anchor": "gpio18",
+      "functions": [
+        "GPIO",
+        "VSPI_SCK",
+        "PWM"
+      ],
+      "bus": "SPI0_SCK",
+      "voltage": null
+    },
+    {
+      "id": 5,
+      "name": "GPIO5",
+      "kind": "gpio",
+      "anchor": "gpio5",
+      "functions": [
+        "GPIO",
+        "VSPI_CS",
+        "PWM"
+      ],
+      "bus": "SPI0_CS",
+      "voltage": null
+    },
+    {
+      "id": 17,
+      "name": "GPIO17",
+      "kind": "gpio",
+      "anchor": "gpio17",
+      "functions": [
+        "GPIO",
+        "UART2_TX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 16,
+      "name": "GPIO16",
+      "kind": "gpio",
+      "anchor": "gpio16",
+      "functions": [
+        "GPIO",
+        "UART2_RX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 4,
+      "name": "GPIO4",
+      "kind": "gpio",
+      "anchor": "gpio4",
+      "functions": [
+        "GPIO",
+        "ADC2_CH0",
+        "TOUCH0"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 0,
+      "name": "GPIO0",
+      "kind": "gpio",
+      "anchor": "gpio0",
+      "functions": [
+        "GPIO",
+        "BOOT",
+        "ADC2_CH1"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 2,
+      "name": "GPIO2",
+      "kind": "gpio",
+      "anchor": "gpio2",
+      "functions": [
+        "GPIO",
+        "LED_BUILTIN",
+        "ADC2_CH2"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 15,
+      "name": "GPIO15",
+      "kind": "gpio",
+      "anchor": "gpio15",
+      "functions": [
+        "GPIO",
+        "ADC2_CH3",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    }
+  ],
+  "buses": [
+    {
+      "name": "I2C0",
+      "protocol": "i2c",
+      "pins": {
+        "scl": 22,
+        "sda": 21
+      }
+    },
+    {
+      "name": "SPI0",
+      "protocol": "spi",
+      "pins": {
+        "cs": 5,
+        "miso": 19,
+        "mosi": 23,
+        "sck": 18
+      }
+    }
+  ],
+  "power": {
+    "logic_v": 3.3,
+    "vin": 5.0,
+    "max_ma": 500
+  },
+  "anchors": {
+    "3v3": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd_l": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio0": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio1": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio12": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio13": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio14": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio15": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio16": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio17": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio18": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio19": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio2": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio21": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio22": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio23": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio25": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio26": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio27": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio3": {
+      "pos": [
+        0.0127,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio32": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio33": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio34": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio35": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio36": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio39": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio4": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gpio5": {
+      "pos": [
+        0.0127,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vin": {
+      "pos": [
+        -0.0127,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

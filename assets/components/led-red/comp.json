@@ -1,0 +1,58 @@
+{
+  "id": "led-red",
+  "name": "LED Red (5mm)",
+  "category": "led",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "anode",
+      "name": "Anode (+)",
+      "role": "anode",
+      "anchor": "anode"
+    },
+    {
+      "id": "cathode",
+      "name": "Cathode (-)",
+      "role": "cathode",
+      "anchor": "cathode"
+    }
+  ],
+  "sim": {
+    "type": "led",
+    "forward_voltage": 2.0,
+    "forward_current_ma": 20.0,
+    "color": [
+      1.0,
+      0.18,
+      0.15
+    ],
+    "glow_intensity": 1.0,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "anode": {
+      "pos": [
+        -0.00127,
+        0.0012,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "cathode": {
+      "pos": [
+        0.00127,
+        0.0012,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

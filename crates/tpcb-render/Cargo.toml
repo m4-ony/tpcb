@@ -1,0 +1,17 @@
+[package]
+name = "tpcb-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+glam.workspace = true
+gltf.workspace = true
+tpcb-core.workspace = true
+tpcb-sim.workspace = true
+tracing.workspace = true
+wgpu.workspace = true

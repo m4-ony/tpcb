@@ -1,0 +1,58 @@
+{
+  "id": "resistor-220",
+  "name": "Widerstand 220 Ω",
+  "category": "passive",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "p1",
+      "name": "Lead 1",
+      "role": "terminal_a",
+      "anchor": "p1"
+    },
+    {
+      "id": "p2",
+      "name": "Lead 2",
+      "role": "terminal_b",
+      "anchor": "p2"
+    }
+  ],
+  "sim": {
+    "type": "resistor",
+    "forward_voltage": 0.0,
+    "forward_current_ma": 0.0,
+    "color": [
+      0.85,
+      0.74,
+      0.54
+    ],
+    "glow_intensity": 0.0,
+    "resistance_ohm": 220.0
+  },
+  "anchors": {
+    "p1": {
+      "pos": [
+        -0.00508,
+        0.002,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "p2": {
+      "pos": [
+        0.00508,
+        0.002,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

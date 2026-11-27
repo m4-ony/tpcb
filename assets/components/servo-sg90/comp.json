@@ -1,0 +1,76 @@
+{
+  "id": "servo-sg90",
+  "name": "Micro Servo SG90",
+  "category": "actuator",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "gnd",
+      "name": "GND (Brown)",
+      "role": "gnd",
+      "anchor": "gnd"
+    },
+    {
+      "id": "vcc",
+      "name": "VCC (Red)",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "pwm",
+      "name": "PWM (Orange)",
+      "role": "signal",
+      "anchor": "pwm"
+    }
+  ],
+  "sim": {
+    "type": "servo",
+    "forward_voltage": 5.0,
+    "forward_current_ma": 120.0,
+    "color": [
+      0.95,
+      0.65,
+      0.15
+    ],
+    "glow_intensity": 0.4,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "gnd": {
+      "pos": [
+        -0.00254,
+        0.0035,
+        0.0085
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pwm": {
+      "pos": [
+        0.00254,
+        0.0035,
+        0.0085
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        0.0,
+        0.0035,
+        0.0085
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

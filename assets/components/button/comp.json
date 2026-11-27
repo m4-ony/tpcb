@@ -1,0 +1,58 @@
+{
+  "id": "button",
+  "name": "Tactile Button (6mm)",
+  "category": "switch",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "a",
+      "name": "Pin A",
+      "role": "terminal_a",
+      "anchor": "a"
+    },
+    {
+      "id": "b",
+      "name": "Pin B",
+      "role": "terminal_b",
+      "anchor": "b"
+    }
+  ],
+  "sim": {
+    "type": "button",
+    "forward_voltage": 0.0,
+    "forward_current_ma": 0.0,
+    "color": [
+      0.88,
+      0.22,
+      0.2
+    ],
+    "glow_intensity": 0.0,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "a": {
+      "pos": [
+        -0.00254,
+        0.0016,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "b": {
+      "pos": [
+        0.00254,
+        0.0016,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

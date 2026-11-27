@@ -1,0 +1,94 @@
+{
+  "id": "oled-ssd1306",
+  "name": "OLED 0.96\" SSD1306 (I2C)",
+  "category": "display",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "gnd",
+      "name": "GND",
+      "role": "gnd",
+      "anchor": "gnd"
+    },
+    {
+      "id": "vcc",
+      "name": "VCC",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "scl",
+      "name": "SCL",
+      "role": "scl",
+      "anchor": "scl"
+    },
+    {
+      "id": "sda",
+      "name": "SDA",
+      "role": "sda",
+      "anchor": "sda"
+    }
+  ],
+  "sim": {
+    "type": "display",
+    "forward_voltage": 3.3,
+    "forward_current_ma": 15.0,
+    "color": [
+      0.2,
+      0.8,
+      1.0
+    ],
+    "glow_intensity": 0.8,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "gnd": {
+      "pos": [
+        -0.00381,
+        0.0048,
+        -0.011
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "scl": {
+      "pos": [
+        0.00127,
+        0.0048,
+        -0.011
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "sda": {
+      "pos": [
+        0.00381,
+        0.0048,
+        -0.011
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        -0.00127,
+        0.0048,
+        -0.011
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

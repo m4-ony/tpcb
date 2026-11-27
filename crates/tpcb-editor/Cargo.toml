@@ -1,0 +1,15 @@
+[package]
+name = "tpcb-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+egui.workspace = true
+tpcb-core.workspace = true
+tpcb-sim.workspace = true
+tree-sitter.workspace = true
+tree-sitter-c.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-rust.workspace = true

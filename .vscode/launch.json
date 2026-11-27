@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug T-PCB (CodeLLDB)",
+      "cargo": {
+        "args": ["build", "-p", "tpcb-app"],
+        "filter": {
+          "name": "tpcb-app",
+          "kind": "bin"
+        }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "RUST_LOG": "info,tpcb=debug"
+      }
+    },
+    {
+      "name": "Debug T-PCB (Windows MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/tpcb-app.exe",
+      "args": [],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_LOG",
+          "value": "info,tpcb=debug"
+        }
+      ],
+      "preLaunchTask": "T-PCB: Build (Debug)"
+    }
+  ]
+}

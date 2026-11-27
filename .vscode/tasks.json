@@ -1,0 +1,57 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "T-PCB: Build (Debug)",
+      "type": "cargo",
+      "command": "build",
+      "args": ["--workspace"],
+      "problemMatcher": ["$rustc"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "T-PCB: Build (Release)",
+      "type": "cargo",
+      "command": "build",
+      "args": ["--workspace", "--release"],
+      "problemMatcher": ["$rustc"],
+      "group": "build"
+    },
+    {
+      "label": "T-PCB: Run App (Debug)",
+      "type": "cargo",
+      "command": "run",
+      "args": ["-p", "tpcb-app"],
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "T-PCB: Run App (Release)",
+      "type": "cargo",
+      "command": "run",
+      "args": ["-p", "tpcb-app", "--release"],
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "T-PCB: Check & Clippy",
+      "type": "cargo",
+      "command": "clippy",
+      "args": ["--workspace", "--all-targets", "--", "-D", "warnings"],
+      "problemMatcher": ["$rustc"],
+      "group": "test"
+    },
+    {
+      "label": "T-PCB: Run Unit Tests",
+      "type": "cargo",
+      "command": "test",
+      "args": ["--workspace"],
+      "problemMatcher": ["$rustc"],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    }
+  ]
+}
