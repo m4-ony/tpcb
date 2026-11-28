@@ -575,6 +575,16 @@ impl TpcbTabViewer<'_> {
             // Handle active Grab-Move (`G`) or LMB drag on selected component
             if let Some(grab_id) = self.ws.grab_mode_component
                 && let Some(hit) = cursor_plane_hit
+                && let Some((cid, rot_deg)) = self
+                    .project
+                    .scene
+                    .components
+                    .iter()
+                    .find(|c| c.instance_id == grab_id)
+                    .map(|c| (c.comp_id.clone(), c.rotation_deg))
+            {
+                let cand = snap_perfboard_hole(hit);
+                if can_place_component(&cid, cand, rot_deg, Some(grab_id), self.project)
                 && let Some(inst) = self
                     .project
                     .scene
@@ -591,6 +601,8 @@ impl TpcbTabViewer<'_> {
                 && let Some(hit) = cursor_plane_hit
             {
                 if let Some(def) = self.registry.component(&comp_id) {
+                    let snapped = snap_perfboard_hole(hit);
+                    if can_place_component(&def.id, snapped, 0.0, None, self.project) {
                     self.undo_stack.push(self.project.scene.clone());
                     let snapped = snap_grid_1_27mm(hit);
                     let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
@@ -613,6 +625,16 @@ impl TpcbTabViewer<'_> {
             && let Some(sel_id) = self.ws.selected_component
             && let Some(hit) = cursor_plane_hit
             && matches!(self.ws.hovered_target, Some(PickTarget::ComponentBody { .. }) | None)
+            && let Some((cid, rot_deg)) = self
+                .project
+                .scene
+                .components
+                .iter()
+                .find(|c| c.instance_id == sel_id)
+                .map(|c| (c.comp_id.clone(), c.rotation_deg))
+        {
+            let cand = snap_perfboard_hole(hit);
+            if can_place_component(&cid, cand, rot_deg, Some(sel_id), self.project)
             && let Some(inst) = self
                 .project
                 .scene
@@ -670,6 +692,32 @@ impl TpcbTabViewer<'_> {
                         inst.pressed = !inst.pressed;
                         self.sim.solve_circuit(self.project, self.registry);
                     }
+                }
+            } else if let Some(hit) = cursor_plane_hit
+                && hit.x.abs() <= PERFBOARD_HALF_X
+                && hit.z.abs() <= PERFBOARD_HALF_Z
+                && (self.ws.pending_wire_start.is_some() || shift_held)
+            {
+                let (hx, hz) = snap_perfboard_hole_coords(hit);
+                let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                if let Some(start_ep) = self.ws.pending_wire_start.take() {
+                    if start_ep != hole_ep {
+                        self.undo_stack.push(self.project.scene.clone());
+                        if let Some(wid) = self.project.scene.add_wire(
+                            start_ep,
+                            hole_ep,
+                            self.ws.wire_color_preset,
+                        ) {
+                            self.ws.selected_wire = Some(wid);
+                            self.sim.solve_circuit(self.project, self.registry);
+                            self.ws.status_message =
+                                format!("Wire plugged into perfboard hole ({hx:+}, {hz:+}).");
+                        }
+                    }
+                } else {
+                    self.ws.pending_wire_start = Some(hole_ep);
+                    self.ws.status_message =
+                        format!("Wire start at perfboard hole ({hx:+}, {hz:+}) - click target pin or hole.");
                 }
             } else {
                 self.ws.pending_wire_start = None;
@@ -762,7 +810,14 @@ impl TpcbTabViewer<'_> {
             }
         }
 
-        // Subtle HUD legend in bottom-left of viewport
+        // Subtle HUD legend + active 2.54mm perfboard hole readout
+        let hole_hint = cursor_plane_hit
+            .filter(|h| h.x.abs() <= PERFBOARD_HALF_X && h.z.abs() <= PERFBOARD_HALF_Z)
+            .map(|h| {
+                let (hx, hz) = snap_perfboard_hole_coords(h);
+                format!("Perfboard 2.54mm [X:{hx:+} Z:{hz:+}]  |  ")
+            })
+            .unwrap_or_default();
         painter.text(
             rect.left_bottom() + Vec2::new(10.0, -8.0),
             Align2::LEFT_BOTTOM,
