@@ -106,15 +106,29 @@ pub struct Wire {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneState {
     pub board_id: String,
+    #[serde(default = "default_perfboard_cols")]
+    pub perfboard_cols: u32,
+    #[serde(default = "default_perfboard_rows")]
+    pub perfboard_rows: u32,
     pub components: Vec<PlacedComponent>,
     pub wires: Vec<Wire>,
     pub next_id: u64,
+}
+
+fn default_perfboard_cols() -> u32 {
+    50
+}
+
+fn default_perfboard_rows() -> u32 {
+    36
 }
 
 impl Default for SceneState {
     fn default() -> Self {
         Self {
             board_id: "esp32-devkit-v1".to_string(),
+            perfboard_cols: default_perfboard_cols(),
+            perfboard_rows: default_perfboard_rows(),
             components: Vec::new(),
             wires: Vec::new(),
             next_id: 1,
@@ -123,6 +137,13 @@ impl Default for SceneState {
 }
 
 impl SceneState {
+    pub fn perfboard_half_x(&self) -> f32 {
+        (self.perfboard_cols.clamp(20, 100) as f32) * 0.5 * 0.00254
+    }
+
+    pub fn perfboard_half_z(&self) -> f32 {
+        (self.perfboard_rows.clamp(16, 80) as f32) * 0.5 * 0.00254
+    }
     pub fn alloc_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -251,7 +272,7 @@ impl Project {
         let mut proj = Self::default();
         let led_id = proj
             .scene
-            .add_component("led-red", "LED Red", [0.032, 0.0, 0.008]);
+            .add_component("led-red", "LED Red", [0.03048, 0.0, 0.00762]);
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 2 },
             WireEndpoint::ComponentPin {

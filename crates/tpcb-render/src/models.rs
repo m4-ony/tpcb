@@ -1,0 +1,581 @@
+use std::f32::consts::TAU;
+use glam::{Mat4, Quat, Vec3};
+
+use crate::mesh::{CpuMesh, Vertex3D};
+
+/// Builds a high-detail 1:1 procedural CAD mesh for any supported microcontroller board directly in memory.
+pub fn build_board_mesh(board_id: &str) -> CpuMesh {
+    match board_id {
+        "arduino-uno" => build_arduino_uno(),
+        "arduino-nano" => build_arduino_nano(),
+        "rp2040-pico" => build_rp2040_pico(),
+        "stm32-bluepill" => build_stm32_bluepill(),
+        _ => build_esp32_devkit(),
+    }
+}
+
+/// Builds a high-detail procedural CAD mesh for any supported interactive component.
+pub fn build_component_mesh(comp_id: &str, pressed: bool) -> CpuMesh {
+    match comp_id {
+        "led-red" => build_led([0.92, 0.14, 0.14, 1.0]),
+        "led-green" => build_led([0.14, 0.85, 0.26, 1.0]),
+        "led-blue" => build_led([0.16, 0.42, 0.95, 1.0]),
+        "led-yellow" => build_led([0.95, 0.78, 0.12, 1.0]),
+        "led-rgb" => build_rgb_led(),
+        "button" => build_button(pressed),
+        "resistor-220" => build_resistor(),
+        "oled-ssd1306" => build_oled(),
+        "servo-sg90" => build_servo(),
+        "potentiometer-10k" => build_potentiometer(),
+        "buzzer-piezo" => build_buzzer(),
+        "dht22" => build_dht22(),
+        "hcsr04" => build_hcsr04(),
+        "relay-5v" => build_relay(),
+        _ => build_led([0.9, 0.2, 0.2, 1.0]),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_cylinder_y(
+    m: &mut CpuMesh,
+    center: Vec3,
+    radius: f32,
+    height: f32,
+    segments: usize,
+    color: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+) {
+    let segs = segments.max(8);
+    let y0 = center.y - height * 0.5;
+    let y1 = center.y + height * 0.5;
+    let pbr = [metallic, roughness, 0.0, 0.0];
+
+    for i in 0..segs {
+        let a0 = (i as f32 / segs as f32) * TAU;
+        let a1 = ((i + 1) as f32 / segs as f32) * TAU;
+        let (c0, s0) = (a0.cos(), a0.sin());
+        let (c1, s1) = (a1.cos(), a1.sin());
+        let base = m.vertices.len() as u32;
+
+        m.vertices.push(Vertex3D { pos: [center.x + radius * c0, y0, center.z + radius * s0], normal: [c0, 0.0, s0], color, pbr, uv: [0.5, 0.5] });
+        m.vertices.push(Vertex3D { pos: [center.x + radius * c1, y0, center.z + radius * s1], normal: [c1, 0.0, s1], color, pbr, uv: [0.5, 0.5] });
+        m.vertices.push(Vertex3D { pos: [center.x + radius * c1, y1, center.z + radius * s1], normal: [c1, 0.0, s1], color, pbr, uv: [0.5, 0.5] });
+        m.vertices.push(Vertex3D { pos: [center.x + radius * c0, y1, center.z + radius * s0], normal: [c0, 0.0, s0], color, pbr, uv: [0.5, 0.5] });
+        m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    let top_c = m.vertices.len() as u32;
+    m.vertices.push(Vertex3D { pos: [center.x, y1, center.z], normal: [0.0, 1.0, 0.0], color, pbr, uv: [0.5, 0.5] });
+    for i in 0..segs {
+        let a = (i as f32 / segs as f32) * TAU;
+        m.vertices.push(Vertex3D { pos: [center.x + radius * a.cos(), y1, center.z + radius * a.sin()], normal: [0.0, 1.0, 0.0], color, pbr, uv: [0.5, 0.5] });
+    }
+    for i in 0..segs {
+        let cur = top_c + 1 + i as u32;
+        let nxt = top_c + 1 + ((i + 1) % segs) as u32;
+        m.indices.extend_from_slice(&[top_c, nxt, cur]);
+    }
+
+    let bot_c = m.vertices.len() as u32;
+    m.vertices.push(Vertex3D { pos: [center.x, y0, center.z], normal: [0.0, -1.0, 0.0], color, pbr, uv: [0.5, 0.5] });
+    for i in 0..segs {
+        let a = (i as f32 / segs as f32) * TAU;
+        m.vertices.push(Vertex3D { pos: [center.x + radius * a.cos(), y0, center.z + radius * a.sin()], normal: [0.0, -1.0, 0.0], color, pbr, uv: [0.5, 0.5] });
+    }
+    for i in 0..segs {
+        let cur = bot_c + 1 + i as u32;
+        let nxt = bot_c + 1 + ((i + 1) % segs) as u32;
+        m.indices.extend_from_slice(&[bot_c, cur, nxt]);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_cylinder_x(
+    m: &mut CpuMesh,
+    center: Vec3,
+    radius: f32,
+    length: f32,
+    segments: usize,
+    color: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+) {
+    let mut tmp = CpuMesh::default();
+    append_cylinder_y(&mut tmp, Vec3::ZERO, radius, length, segments, color, metallic, roughness);
+    let mat = Mat4::from_rotation_translation(Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2), center);
+    m.append_transformed(&tmp, mat, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_cylinder_z(
+    m: &mut CpuMesh,
+    center: Vec3,
+    radius: f32,
+    length: f32,
+    segments: usize,
+    color: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+) {
+    let mut tmp = CpuMesh::default();
+    append_cylinder_y(&mut tmp, Vec3::ZERO, radius, length, segments, color, metallic, roughness);
+    let mat = Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), center);
+    m.append_transformed(&tmp, mat, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_hemisphere_y(
+    m: &mut CpuMesh,
+    base_center: Vec3,
+    radius: f32,
+    stacks: usize,
+    slices: usize,
+    color: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+) {
+    let base = m.vertices.len() as u32;
+    let pbr = [metallic, roughness, 0.0, 0.0];
+    for st in 0..=stacks {
+        let phi = (st as f32 / stacks as f32) * (TAU * 0.25);
+        let y = phi.sin();
+        let rr = phi.cos();
+        for sl in 0..=slices {
+            let theta = (sl as f32 / slices as f32) * TAU;
+            let x = rr * theta.cos();
+            let z = rr * theta.sin();
+            m.vertices.push(Vertex3D {
+                pos: [base_center.x + radius * x, base_center.y + radius * y, base_center.z + radius * z],
+                normal: [x, y, z],
+                color,
+                pbr,
+                uv: [0.5, 0.5],
+            });
+        }
+    }
+    let stride = (slices + 1) as u32;
+    for st in 0..stacks as u32 {
+        for sl in 0..slices as u32 {
+            let a = base + st * stride + sl;
+            let b = a + 1;
+            let c = a + stride;
+            let d = c + 1;
+            m.indices.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+}
+
+fn append_mounting_hole(m: &mut CpuMesh, x: f32, y_top: f32, z: f32, outer_r: f32, inner_r: f32) {
+    append_cylinder_y(m, Vec3::new(x, y_top + 0.00004, z), outer_r, 0.00008, 18, [0.88, 0.74, 0.28, 1.0], 0.9, 0.22);
+    append_cylinder_y(m, Vec3::new(x, y_top + 0.00006, z), inner_r, 0.00010, 18, [0.03, 0.03, 0.04, 1.0], 0.0, 0.9);
+}
+
+fn append_smd_0603(m: &mut CpuMesh, c: Vec3, rot90: bool, is_cap: bool) {
+    let body = if is_cap { [0.64, 0.48, 0.30, 1.0] } else { [0.08, 0.08, 0.09, 1.0] };
+    let solder = [0.82, 0.84, 0.88, 1.0];
+    if !rot90 {
+        m.append_box(c, Vec3::new(0.00055, 0.00028, 0.00040), body, 0.1, 0.45, 0.0);
+        m.append_box(c - Vec3::X * 0.00065, Vec3::new(0.00022, 0.00030, 0.00042), solder, 0.9, 0.22, 0.0);
+        m.append_box(c + Vec3::X * 0.00065, Vec3::new(0.00022, 0.00030, 0.00042), solder, 0.9, 0.22, 0.0);
+    } else {
+        m.append_box(c, Vec3::new(0.00040, 0.00028, 0.00055), body, 0.1, 0.45, 0.0);
+        m.append_box(c - Vec3::Z * 0.00065, Vec3::new(0.00042, 0.00030, 0.00022), solder, 0.9, 0.22, 0.0);
+        m.append_box(c + Vec3::Z * 0.00065, Vec3::new(0.00042, 0.00030, 0.00022), solder, 0.9, 0.22, 0.0);
+    }
+}
+
+fn append_smd_tactile(m: &mut CpuMesh, c: Vec3, cap_color: [f32; 4]) {
+    m.append_box(c, Vec3::new(0.0020, 0.00055, 0.0014), [0.88, 0.87, 0.82, 1.0], 0.05, 0.55, 0.0);
+    m.append_box(c + Vec3::Y * 0.00048, Vec3::new(0.0018, 0.00018, 0.00125), [0.78, 0.80, 0.84, 1.0], 0.88, 0.24, 0.0);
+    append_cylinder_y(m, c + Vec3::Y * 0.0009, 0.00072, 0.00075, 16, cap_color, 0.05, 0.4);
+    let solder = [0.82, 0.84, 0.88, 1.0];
+    for sx in [-0.0022, 0.0022] {
+        for sz in [-0.0009, 0.0009] {
+            m.append_box(c + Vec3::new(sx, -0.00028, sz), Vec3::new(0.00032, 0.00018, 0.00022), solder, 0.9, 0.22, 0.0);
+        }
+    }
+}
+
+fn append_qfn_ic(m: &mut CpuMesh, center: Vec3, half: f32, height: f32, pins_per_side: usize, rot_deg: f32) {
+    let mut tmp = CpuMesh::default();
+    let solder = [0.84, 0.86, 0.89, 1.0];
+    tmp.append_box(Vec3::new(0.0, height * 0.5, 0.0), Vec3::new(half, height * 0.5, half), [0.06, 0.06, 0.07, 1.0], 0.12, 0.42, 0.0);
+    append_cylinder_y(&mut tmp, Vec3::new(-half * 0.65, height + 0.00002, -half * 0.65), half * 0.11, 0.00004, 10, [0.72, 0.72, 0.75, 1.0], 0.0, 0.6);
+    let span = half * 1.65;
+    let step = span / (pins_per_side.max(2) - 1) as f32;
+    for i in 0..pins_per_side {
+        let off = -span * 0.5 + (i as f32) * step;
+        tmp.append_box(Vec3::new(-half - 0.00028, 0.00018, off), Vec3::new(0.00032, 0.00016, 0.00014), solder, 0.9, 0.22, 0.0);
+        tmp.append_box(Vec3::new( half + 0.00028, 0.00018, off), Vec3::new(0.00032, 0.00016, 0.00014), solder, 0.9, 0.22, 0.0);
+        tmp.append_box(Vec3::new(off, 0.00018, -half - 0.00028), Vec3::new(0.00014, 0.00016, 0.00032), solder, 0.9, 0.22, 0.0);
+        tmp.append_box(Vec3::new(off, 0.00018,  half + 0.00028), Vec3::new(0.00014, 0.00016, 0.00032), solder, 0.9, 0.22, 0.0);
+    }
+    let mat = Mat4::from_rotation_translation(Quat::from_rotation_y(rot_deg.to_radians()), center);
+    m.append_transformed(&tmp, mat, None);
+}
+
+fn append_dual_male_headers(m: &mut CpuMesh, pcb_top: f32, header_x: f32, count: usize) {
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    let half = (count as i32) / 2;
+    for &hx in &[-header_x, header_x] {
+        for i in 0..count {
+            let z = ((i as i32) - half) as f32 * 0.00254;
+            append_cylinder_y(m, Vec3::new(hx, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+            m.append_box(Vec3::new(hx, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
+            m.append_box(Vec3::new(hx, pcb_top + 0.0028, z), Vec3::new(0.00032, 0.0021, 0.00032), gold, 0.94, 0.18, 0.0);
+        }
+    }
+}
+
+fn append_micro_usb(m: &mut CpuMesh, center: Vec3) {
+    m.append_box(center, Vec3::new(0.0039, 0.0014, 0.0028), [0.80, 0.82, 0.86, 1.0], 0.92, 0.20, 0.0);
+    m.append_box(center + Vec3::new(0.0, -0.0001, 0.00265), Vec3::new(0.0033, 0.00095, 0.00025), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
+    m.append_box(center + Vec3::new(0.0, 0.0, 0.0022), Vec3::new(0.0024, 0.00022, 0.0008), [0.18, 0.18, 0.20, 1.0], 0.2, 0.5, 0.0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5 HIGH-DETAIL PROCEDURAL MICROCONTROLLER BOARDS
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn build_esp32_devkit() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let solder = [0.84, 0.86, 0.89, 1.0];
+    let gold = [0.88, 0.72, 0.24, 1.0];
+
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0140, 0.0008, 0.0258), [0.075, 0.082, 0.092, 1.0], 0.08, 0.72, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.00003, -0.0248), Vec3::new(0.0132, 0.00003, 0.00018), [0.85, 0.86, 0.88, 1.0], 0.0, 0.8, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.00003,  0.0248), Vec3::new(0.0132, 0.00003, 0.00018), [0.85, 0.86, 0.88, 1.0], 0.0, 0.8, 0.0);
+    for &(mx, mz) in &[(-0.0114, -0.0230), (0.0114, -0.0230), (-0.0114, 0.0230), (0.0114, 0.0230)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.00165, 0.00105);
+    }
+
+    // ESP-WROOM-32 module + RF can + castellated pads + Wi-Fi antenna
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0004, -0.0130), Vec3::new(0.0090, 0.0004, 0.0127), [0.055, 0.060, 0.068, 1.0], 0.1, 0.65, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0019, -0.0096), Vec3::new(0.0080, 0.00125, 0.0088), [0.78, 0.80, 0.83, 1.0], 0.88, 0.24, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0032, -0.0096), Vec3::new(0.0076, 0.00012, 0.0084), [0.83, 0.85, 0.88, 1.0], 0.90, 0.20, 0.0);
+    for i in 0..14 {
+        let z = -0.0175 + (i as f32) * 0.00127;
+        m.append_box(Vec3::new(-0.0091, pcb_top + 0.00032, z), Vec3::new(0.00045, 0.00032, 0.00032), solder, 0.92, 0.20, 0.0);
+        m.append_box(Vec3::new( 0.0091, pcb_top + 0.00032, z), Vec3::new(0.00045, 0.00032, 0.00032), solder, 0.92, 0.20, 0.0);
+    }
+    for i in 0..10 {
+        let x = -0.0057 + (i as f32) * 0.00127;
+        m.append_box(Vec3::new(x, pcb_top + 0.00032, -0.0003), Vec3::new(0.00032, 0.00032, 0.00045), solder, 0.92, 0.20, 0.0);
+    }
+    m.append_box(Vec3::new(-0.0062, pcb_top + 0.00084, -0.0218), Vec3::new(0.00035, 0.00005, 0.0026), gold, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new(-0.0034, pcb_top + 0.00084, -0.0242), Vec3::new(0.0031, 0.00005, 0.00035), gold, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new(-0.0006, pcb_top + 0.00084, -0.0222), Vec3::new(0.00035, 0.00005, 0.0021), gold, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new( 0.0024, pcb_top + 0.00084, -0.0204), Vec3::new(0.0031, 0.00005, 0.00035), gold, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new( 0.0054, pcb_top + 0.00084, -0.0224), Vec3::new(0.00035, 0.00005, 0.0021), gold, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new( 0.0068, pcb_top + 0.00084, -0.0242), Vec3::new(0.0017, 0.00005, 0.00035), gold, 0.92, 0.18, 0.0);
+
+    // CP2102 QFN-28 + AMS1117 SOT-223 + passives + Micro-USB + EN/BOOT
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, 0.0075), 0.0025, 0.0009, 7, 0.0);
+    m.append_box(Vec3::new(-0.0056, pcb_top + 0.00075, 0.0142), Vec3::new(0.0018, 0.00075, 0.0032), [0.08, 0.08, 0.09, 1.0], 0.12, 0.45, 0.0);
+    m.append_box(Vec3::new(-0.0077, pcb_top + 0.00032, 0.0142), Vec3::new(0.00055, 0.00032, 0.0016), solder, 0.92, 0.20, 0.0);
+    for dz in [-0.0022, 0.0, 0.0022] {
+        m.append_box(Vec3::new(-0.0034, pcb_top + 0.00025, 0.0142 + dz), Vec3::new(0.00055, 0.00025, 0.00036), solder, 0.92, 0.20, 0.0);
+    }
+    append_smd_0603(&mut m, Vec3::new(-0.0068, pcb_top + 0.00028, 0.0055), false, true);
+    append_smd_0603(&mut m, Vec3::new(-0.0068, pcb_top + 0.00028, 0.0082), false, true);
+    append_smd_0603(&mut m, Vec3::new( 0.0068, pcb_top + 0.00028, 0.0055), false, false);
+    append_smd_0603(&mut m, Vec3::new( 0.0068, pcb_top + 0.00028, 0.0082), false, false);
+    append_micro_usb(&mut m, Vec3::new(0.0, pcb_top + 0.0014, 0.0238));
+    append_smd_tactile(&mut m, Vec3::new(-0.0072, pcb_top + 0.00055, 0.0212), [0.14, 0.14, 0.16, 1.0]);
+    append_smd_tactile(&mut m, Vec3::new( 0.0072, pcb_top + 0.00055, 0.0212), [0.14, 0.14, 0.16, 1.0]);
+    append_dual_male_headers(&mut m, pcb_top, 0.0127, 15);
+    m
+}
+
+fn build_arduino_uno() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let solder = [0.84, 0.86, 0.89, 1.0];
+    let gold = [0.88, 0.72, 0.24, 1.0];
+
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0266, 0.0008, 0.0343), [0.015, 0.39, 0.44, 1.0], 0.08, 0.56, 0.0);
+    for &(mx, mz) in &[(-0.0235, -0.0195), (0.0235, -0.0195), (-0.0185, 0.0305), (0.0195, 0.0305)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0022, 0.00155);
+    }
+
+    // ATmega328P DIP-28 in socket + 28 leads
+    let (mx, mz) = (0.0075, 0.0085);
+    m.append_box(Vec3::new(mx, pcb_top + 0.0014, mz), Vec3::new(0.0044, 0.0014, 0.0182), [0.08, 0.08, 0.09, 1.0], 0.05, 0.72, 0.0);
+    m.append_box(Vec3::new(mx, pcb_top + 0.0034, mz), Vec3::new(0.0037, 0.0013, 0.0176), [0.06, 0.06, 0.07, 1.0], 0.10, 0.48, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(mx, pcb_top + 0.00472, mz - 0.0172), 0.0011, 0.00008, 12, [0.16, 0.16, 0.18, 1.0], 0.05, 0.6);
+    for i in 0..14 {
+        let pz = mz - 0.0165 + (i as f32) * 0.00254;
+        m.append_box(Vec3::new(mx - 0.0041, pcb_top + 0.0022, pz), Vec3::new(0.00045, 0.0016, 0.00032), solder, 0.90, 0.22, 0.0);
+        m.append_box(Vec3::new(mx + 0.0041, pcb_top + 0.0022, pz), Vec3::new(0.00045, 0.0016, 0.00032), solder, 0.90, 0.22, 0.0);
+    }
+
+    // ATmega16U2 QFP-32 + 16MHz crystal
+    append_qfn_ic(&mut m, Vec3::new(-0.0075, pcb_top, -0.0145), 0.0028, 0.0010, 8, 45.0);
+    m.append_box(Vec3::new(-0.0045, pcb_top + 0.0015, -0.0035), Vec3::new(0.0022, 0.0015, 0.0048), [0.84, 0.86, 0.89, 1.0], 0.92, 0.18, 0.0);
+
+    // Full-size USB-B port & Cylindrical DC Barrel Jack
+    m.append_box(Vec3::new(-0.0155, pcb_top + 0.0054, -0.0265), Vec3::new(0.0060, 0.0054, 0.0080), [0.82, 0.84, 0.87, 1.0], 0.92, 0.20, 0.0);
+    m.append_box(Vec3::new(-0.0155, pcb_top + 0.0054, -0.0344), Vec3::new(0.0046, 0.0040, 0.00025), [0.04, 0.04, 0.05, 1.0], 0.0, 0.9, 0.0);
+    m.append_box(Vec3::new(-0.0155, pcb_top + 0.0054, -0.0333), Vec3::new(0.0022, 0.0015, 0.0014), [0.92, 0.92, 0.94, 1.0], 0.05, 0.45, 0.0);
+
+    m.append_box(Vec3::new(0.0165, pcb_top + 0.0052, -0.0272), Vec3::new(0.0045, 0.0052, 0.0070), [0.07, 0.07, 0.08, 1.0], 0.05, 0.62, 0.0);
+    append_cylinder_z(&mut m, Vec3::new(0.0165, pcb_top + 0.0052, -0.0342), 0.0032, 0.0003, 18, [0.02, 0.02, 0.03, 1.0], 0.0, 0.9);
+    append_cylinder_z(&mut m, Vec3::new(0.0165, pcb_top + 0.0052, -0.0332), 0.00095, 0.0024, 14, solder, 0.92, 0.2);
+
+    // Dual 47uF aluminum electrolytic capacitors
+    for &cz in &[-0.0155_f32, -0.0082_f32] {
+        append_cylinder_y(&mut m, Vec3::new(0.0075, pcb_top + 0.0034, cz), 0.0030, 0.0064, 22, [0.82, 0.84, 0.88, 1.0], 0.90, 0.20);
+        m.append_box(Vec3::new(0.0075, pcb_top + 0.00035, cz), Vec3::new(0.0032, 0.00035, 0.0032), [0.07, 0.07, 0.08, 1.0], 0.05, 0.7, 0.0);
+    }
+
+    // ICSP 2x3 + Reset button
+    for ix in 0..3 {
+        for iz in 0..2 {
+            let px = -0.00254 + (ix as f32) * 0.00254;
+            let pz = 0.0285 + (iz as f32) * 0.00254;
+            m.append_box(Vec3::new(px, pcb_top + 0.0012, pz), Vec3::new(0.0011, 0.0012, 0.0011), [0.06, 0.06, 0.07, 1.0], 0.05, 0.8, 0.0);
+            m.append_box(Vec3::new(px, pcb_top + 0.0028, pz), Vec3::new(0.00032, 0.0020, 0.00032), gold, 0.94, 0.18, 0.0);
+        }
+    }
+    append_smd_tactile(&mut m, Vec3::new(-0.0215, pcb_top + 0.00055, -0.0285), [0.92, 0.92, 0.94, 1.0]);
+
+    // 4 Female header strips aligned exactly to registry.rs anchors (x = +-0.02413, y_top = 0.0102)
+    m.append_box(Vec3::new(-0.02413, pcb_top + 0.0042, 0.00254), Vec3::new(0.0013, 0.0042, 0.0070), [0.07, 0.07, 0.08, 1.0], 0.05, 0.75, 0.0);
+    m.append_box(Vec3::new(-0.02413, pcb_top + 0.0042, 0.01905), Vec3::new(0.0013, 0.0042, 0.0080), [0.07, 0.07, 0.08, 1.0], 0.05, 0.75, 0.0);
+    m.append_box(Vec3::new( 0.02413, pcb_top + 0.0042, -0.00127), Vec3::new(0.0013, 0.0042, 0.0082), [0.07, 0.07, 0.08, 1.0], 0.05, 0.75, 0.0);
+    m.append_box(Vec3::new( 0.02413, pcb_top + 0.0042,  0.01905), Vec3::new(0.0013, 0.0042, 0.0108), [0.07, 0.07, 0.08, 1.0], 0.05, 0.75, 0.0);
+    m
+}
+
+fn build_arduino_nano() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0092, 0.0008, 0.0225), [0.05, 0.26, 0.56, 1.0], 0.08, 0.58, 0.0);
+    // Rotated 45 deg ATmega328P TQFP-32
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, -0.0015), 0.0035, 0.0010, 8, 45.0);
+    // Mini-USB silver port at +Z
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0019, 0.0202), Vec3::new(0.0038, 0.0019, 0.0044), [0.80, 0.82, 0.86, 1.0], 0.92, 0.20, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0019, 0.0245), Vec3::new(0.0031, 0.0012, 0.0002), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
+    // Reset switch & ICSP 2x3 at -Z
+    append_smd_tactile(&mut m, Vec3::new(0.0, pcb_top + 0.00055, 0.0095), [0.92, 0.92, 0.94, 1.0]);
+    for ix in 0..3 {
+        for iz in 0..2 {
+            let px = -0.00254 + ix as f32 * 0.00254;
+            let pz = -0.0185 + iz as f32 * 0.00254;
+            m.append_box(Vec3::new(px, pcb_top + 0.0022, pz), Vec3::new(0.0003, 0.0018, 0.0003), gold, 0.92, 0.2, 0.0);
+        }
+    }
+    append_dual_male_headers(&mut m, pcb_top, 0.00762, 15);
+    m
+}
+
+fn build_rp2040_pico() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    // Iconic Raspberry Pi green FR4 PCB (21mm x 51mm)
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0105, 0.0008, 0.0255), [0.06, 0.42, 0.18, 1.0], 0.08, 0.60, 0.0);
+    for &(mx, mz) in &[(-0.0057, -0.0232), (0.0057, -0.0232), (-0.0057, 0.0232), (0.0057, 0.0232)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0014, 0.00095);
+    }
+    // Centered RP2040 QFN-56 + QSPI Flash + 12MHz crystal + white BOOTSEL button
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, 0.0015), 0.0035, 0.0009, 14, 0.0);
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, -0.0085), 0.0018, 0.0008, 4, 0.0);
+    append_smd_tactile(&mut m, Vec3::new(0.0015, pcb_top + 0.00055, 0.0125), [0.95, 0.95, 0.96, 1.0]);
+    append_smd_0603(&mut m, Vec3::new(-0.0045, pcb_top + 0.00028, 0.0080), true, true);
+    append_smd_0603(&mut m, Vec3::new(-0.0045, pcb_top + 0.00028, 0.0110), true, false);
+    append_micro_usb(&mut m, Vec3::new(0.0, pcb_top + 0.0014, 0.0235));
+    append_dual_male_headers(&mut m, pcb_top, 0.00889, 15);
+    m
+}
+
+fn build_stm32_bluepill() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0114, 0.0008, 0.0265), [0.04, 0.22, 0.58, 1.0], 0.08, 0.58, 0.0);
+    // 45 deg rotated STM32F103C8 LQFP-48
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, -0.0020), 0.0036, 0.0011, 12, 45.0);
+    // 8MHz metallic crystal + yellow BOOT0/BOOT1 jumper headers
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0012, -0.0120), Vec3::new(0.0025, 0.0012, 0.0016), [0.84, 0.86, 0.89, 1.0], 0.92, 0.20, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0022, 0.0095), Vec3::new(0.0038, 0.0022, 0.0013), [0.94, 0.78, 0.14, 1.0], 0.05, 0.5, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0022, 0.0128), Vec3::new(0.0038, 0.0022, 0.0013), [0.94, 0.78, 0.14, 1.0], 0.05, 0.5, 0.0);
+    append_smd_tactile(&mut m, Vec3::new(0.0, pcb_top + 0.00055, -0.0175), [0.92, 0.92, 0.94, 1.0]);
+    append_micro_usb(&mut m, Vec3::new(0.0, pcb_top + 0.0014, 0.0245));
+    append_dual_male_headers(&mut m, pcb_top, 0.00762, 15);
+    m
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14 HIGH-DETAIL INTERACTIVE PROCEDURAL COMPONENTS (2.54mm HOLE-ALIGNED)
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn build_led(dome_color: [f32; 4]) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let lead = [0.84, 0.86, 0.90, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0017, 0.0), Vec3::new(0.00025, 0.0031, 0.00025), lead, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new(0.00254, 0.0017, 0.0), Vec3::new(0.00025, 0.0031, 0.00025), lead, 0.92, 0.18, 0.0);
+    let cx = 0.00127;
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0052, 0.0), 0.0028, 0.0009, 24, dome_color, 0.05, 0.20);
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00245, 0.0048, 24, dome_color, 0.05, 0.16);
+    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00245, 10, 24, dome_color, 0.05, 0.14);
+    m
+}
+
+fn build_rgb_led() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let lead = [0.84, 0.86, 0.90, 1.0];
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        m.append_box(Vec3::new(x, 0.0017, 0.0), Vec3::new(0.00024, 0.0031, 0.00024), lead, 0.92, 0.18, 0.0);
+    }
+    let cx = 0.00127;
+    let frosted = [0.90, 0.93, 0.97, 1.0];
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0052, 0.0), 0.0031, 0.0009, 24, frosted, 0.05, 0.25);
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00275, 0.0048, 24, frosted, 0.05, 0.22);
+    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00275, 10, 24, frosted, 0.05, 0.20);
+    m
+}
+
+fn build_button(pressed: bool) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let metal = [0.80, 0.82, 0.86, 1.0];
+    let cx = 0.00254;
+    m.append_box(Vec3::new(cx, 0.0022, 0.0), Vec3::new(0.0032, 0.0018, 0.0032), [0.10, 0.10, 0.12, 1.0], 0.08, 0.65, 0.0);
+    m.append_box(Vec3::new(cx, 0.0041, 0.0), Vec3::new(0.0030, 0.00022, 0.0030), metal, 0.88, 0.22, 0.0);
+    for sx in [-0.0022, 0.0022] {
+        for sz in [-0.0022, 0.0022] {
+            append_cylinder_y(&mut m, Vec3::new(cx + sx, 0.0043, sz), 0.00042, 0.00024, 12, [0.08, 0.08, 0.10, 1.0], 0.05, 0.6);
+        }
+    }
+    let plunger_y = if pressed { 0.0047 } else { 0.0055 };
+    let cap_col = if pressed { [0.22, 0.84, 0.42, 1.0] } else { [0.86, 0.20, 0.18, 1.0] };
+    append_cylinder_y(&mut m, Vec3::new(cx, plunger_y, 0.0), 0.00175, 0.0022, 20, cap_col, 0.08, 0.35);
+    m.append_box(Vec3::new(0.0, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.00508, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m
+}
+
+fn build_resistor() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let lead = [0.84, 0.86, 0.90, 1.0];
+    let ceramic = [0.85, 0.74, 0.54, 1.0];
+    append_cylinder_x(&mut m, Vec3::new(0.0, 0.0026, 0.0), 0.00028, 0.0102, 12, lead, 0.92, 0.18);
+    append_cylinder_y(&mut m, Vec3::new(-0.00508, 0.0007, 0.0), 0.00028, 0.0038, 12, lead, 0.92, 0.18);
+    append_cylinder_y(&mut m, Vec3::new( 0.00508, 0.0007, 0.0), 0.00028, 0.0038, 12, lead, 0.92, 0.18);
+    append_cylinder_x(&mut m, Vec3::new(0.0, 0.0026, 0.0), 0.00105, 0.0046, 20, ceramic, 0.05, 0.55);
+    append_cylinder_x(&mut m, Vec3::new(-0.0024, 0.0026, 0.0), 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
+    append_cylinder_x(&mut m, Vec3::new( 0.0024, 0.0026, 0.0), 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
+    append_cylinder_x(&mut m, Vec3::new(-0.0016, 0.0026, 0.0), 0.00109, 0.00048, 20, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
+    append_cylinder_x(&mut m, Vec3::new(-0.0006, 0.0026, 0.0), 0.00109, 0.00048, 20, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
+    append_cylinder_x(&mut m, Vec3::new( 0.0004, 0.0026, 0.0), 0.00109, 0.00048, 20, [0.42, 0.22, 0.08, 1.0], 0.08, 0.38);
+    append_cylinder_x(&mut m, Vec3::new( 0.0017, 0.0026, 0.0), 0.00109, 0.00048, 20, [0.88, 0.72, 0.20, 1.0], 0.88, 0.22);
+    m
+}
+
+fn build_oled() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.88, 0.72, 0.24, 1.0];
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0135, 0.0008, 0.0135), [0.06, 0.22, 0.56, 1.0], 0.08, 0.58, 0.0);
+    for &(mx, mz) in &[(-0.010, -0.0112), (0.0125, -0.0112), (-0.010, 0.0112), (0.0125, 0.0112)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0015, 0.00095);
+    }
+    m.append_box(Vec3::new(0.00127, pcb_top + 0.00065, 0.0015), Vec3::new(0.0124, 0.00065, 0.0086), [0.03, 0.04, 0.06, 1.0], 0.25, 0.12, 0.0);
+    m.append_box(Vec3::new(0.00127, pcb_top + 0.00132, 0.0012), Vec3::new(0.0108, 0.00004, 0.0056), [0.015, 0.025, 0.045, 1.0], 0.15, 0.08, 0.0);
+    m.append_box(Vec3::new(0.00127, pcb_top + 0.00035, 0.0106), Vec3::new(0.0052, 0.00025, 0.0012), [0.76, 0.44, 0.14, 1.0], 0.4, 0.4, 0.0);
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        append_cylinder_y(&mut m, Vec3::new(x, pcb_top + 0.00004, -0.01016), 0.00092, 0.00008, 12, gold, 0.9, 0.22);
+        m.append_box(Vec3::new(x, pcb_top + 0.0012, -0.01016), Vec3::new(0.0011, 0.0012, 0.0011), [0.06, 0.06, 0.07, 1.0], 0.05, 0.8, 0.0);
+        m.append_box(Vec3::new(x, pcb_top + 0.0028, -0.01016), Vec3::new(0.00032, 0.0020, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+    m
+}
+
+fn build_servo() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let blue = [0.10, 0.40, 0.84, 1.0];
+    let white = [0.94, 0.94, 0.96, 1.0];
+    let gold = [0.88, 0.72, 0.24, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0082, 0.0), Vec3::new(0.0112, 0.0082, 0.0061), blue, 0.08, 0.30, 0.0);
+    m.append_box(Vec3::new(0.0, 0.0115, 0.0), Vec3::new(0.0160, 0.0011, 0.0061), blue, 0.08, 0.30, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(-0.0052, 0.0178, 0.0), 0.0058, 0.0032, 24, blue, 0.08, 0.28);
+    append_cylinder_y(&mut m, Vec3::new( 0.0010, 0.0173, 0.0), 0.0028, 0.0022, 18, blue, 0.08, 0.28);
+    append_cylinder_y(&mut m, Vec3::new(-0.0052, 0.0202, 0.0), 0.0022, 0.0022, 18, white, 0.05, 0.35);
+    for x in [-0.00254, 0.0, 0.00254] {
+        m.append_box(Vec3::new(x, 0.0018, 0.00762), Vec3::new(0.00035, 0.0018, 0.00035), gold, 0.92, 0.2, 0.0);
+    }
+    m
+}
+
+fn build_potentiometer() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let metal = [0.82, 0.84, 0.88, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0046, 0.0), Vec3::new(0.0048, 0.0046, 0.0048), [0.12, 0.36, 0.78, 1.0], 0.08, 0.45, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0108, 0.0), 0.0034, 0.0032, 22, metal, 0.88, 0.22);
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0165, 0.0), 0.0026, 0.0084, 22, [0.12, 0.12, 0.14, 1.0], 0.1, 0.5);
+    m.append_box(Vec3::new(0.0, 0.0208, 0.0014), Vec3::new(0.0004, 0.0002, 0.0010), [0.95, 0.95, 0.95, 1.0], 0.0, 0.5, 0.0);
+    for x in [-0.00254, 0.0, 0.00254] {
+        m.append_box(Vec3::new(x, 0.0005, 0.00508), Vec3::new(0.00032, 0.0018, 0.00032), metal, 0.92, 0.2, 0.0);
+    }
+    m
+}
+
+fn build_buzzer() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    let cx = 0.00254;
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0048, 0.0), 0.0060, 0.0092, 28, [0.07, 0.07, 0.08, 1.0], 0.08, 0.42);
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.00945, 0.0), 0.0018, 0.0002, 18, [0.76, 0.64, 0.22, 1.0], 0.88, 0.25);
+    m.append_box(Vec3::new(0.0, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.00508, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m
+}
+
+fn build_dht22() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let white = [0.92, 0.93, 0.95, 1.0];
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0085, 0.0), Vec3::new(0.0075, 0.0075, 0.0038), white, 0.05, 0.42, 0.0);
+    for row in 0..4 {
+        let y = 0.0055 + row as f32 * 0.0022;
+        m.append_box(Vec3::new(0.0, y, 0.00385), Vec3::new(0.0056, 0.0005, 0.00012), [0.16, 0.18, 0.20, 1.0], 0.0, 0.8, 0.0);
+    }
+    for x in [-0.00254, 0.0, 0.00254] {
+        m.append_box(Vec3::new(x, 0.0008, 0.0), Vec3::new(0.00030, 0.0022, 0.00030), metal, 0.92, 0.2, 0.0);
+    }
+    m
+}
+
+fn build_hcsr04() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let blue = [0.06, 0.28, 0.62, 1.0];
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    let cx = 0.00127;
+    m.append_box(Vec3::new(cx, 0.0110, 0.0), Vec3::new(0.0220, 0.0100, 0.0008), blue, 0.1, 0.55, 0.0);
+    // Smooth cylindrical metallic ultrasonic transducers facing +Z
+    for sx in [-0.0125, 0.0125] {
+        append_cylinder_z(&mut m, Vec3::new(cx + sx, 0.0110, 0.0062), 0.0078, 0.0112, 24, metal, 0.90, 0.22);
+        append_cylinder_z(&mut m, Vec3::new(cx + sx, 0.0110, 0.0119), 0.0064, 0.0003, 24, [0.14, 0.15, 0.18, 1.0], 0.4, 0.5);
+    }
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        m.append_box(Vec3::new(x, 0.0008, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), [0.88, 0.72, 0.24, 1.0], 0.92, 0.2, 0.0);
+    }
+    m
+}
+
+fn build_relay() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.88, 0.72, 0.24, 1.0];
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0130, 0.0008, 0.0170), [0.08, 0.18, 0.42, 1.0], 0.1, 0.6, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0078, -0.0010), Vec3::new(0.0078, 0.0078, 0.0095), [0.08, 0.46, 0.88, 1.0], 0.08, 0.35, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0046, -0.0135), Vec3::new(0.0078, 0.0046, 0.0034), [0.12, 0.54, 0.22, 1.0], 0.08, 0.5, 0.0);
+    for sx in [-0.0050, 0.0, 0.0050] {
+        append_cylinder_y(&mut m, Vec3::new(sx, pcb_top + 0.0094, -0.0135), 0.0016, 0.0004, 14, [0.82, 0.84, 0.88, 1.0], 0.9, 0.22);
+    }
+    for x in [-0.00254, 0.0, 0.00254] {
+        m.append_box(Vec3::new(x, pcb_top + 0.0016, 0.0127), Vec3::new(0.00035, 0.0022, 0.00035), gold, 0.92, 0.2, 0.0);
+    }
+    m
+}

@@ -1,8 +1,8 @@
 {
   "id": "oled-ssd1306",
-  "name": "OLED 0.96\" SSD1306 (I2C)",
+  "name": "OLED 0.96\" SSD1306",
   "category": "display",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "gnd",

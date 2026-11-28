@@ -35,9 +35,13 @@ UI:             egui 0.37 + egui_dock 0.22
                • DX12   → NVIDIA, AMD, Intel (Windows)
                • OpenGL → Fallback (Intel iGPU, ältere HW)
                → Eine Codebase, alle GPU-Hersteller
-3D-Modelle:     glTF 2.0 / GLB, PBR-Materialien + Emissive Pin/LED-Glow
+3D-Modelle:     Pure-Rust Prozedurale 1:1-CAD-Geometrie (keine .glb-Dateien)
+               • Direkt im Speicher erzeugt (< 100ms Bootzeit, Lazy-VRAM-Cache)
                • Konvention: Rechtshändig, +Y oben, 1.0 Einheit = 1 Meter
-                 (z.B. 0.00254 = 2.54 mm Standard-Pinraster)
+                 (0.00254 = 2.54 mm Standard-Lochraster)
+               • Interaktive schwarz/silberne Lochrasterplatine (Custom Cols x Rows,
+                 512x512 Mipmap-Textur, 16x Anisotropie, jedes Loch 1-Klick-verdrahtbar)
+               • 3D-AABB-Hitboxen für Bauteile, Boards & automatische Kabel-Umgehung
 Code-Editor:    tree-sitter 0.27 (C/C++, MicroPython, Rust) + egui-Widget
 Simulation:     Zweistufige Engine (event-driven, tick-based):
                • M1/M2: Deterministischer AST-Runtime-Interpreter (Arduino/C

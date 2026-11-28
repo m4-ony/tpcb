@@ -1,9 +1,9 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
+use crate::picking::Aabb3D;
+
 pub const PERFBOARD_PITCH: f32 = 0.00254; // 2.54 mm standard perfboard pitch
-pub const PERFBOARD_HALF_X: f32 = 0.0889; // 70 holes wide (177.8 mm)
-pub const PERFBOARD_HALF_Z: f32 = 0.0635; // 50 holes deep (127.0 mm)
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -23,178 +23,13 @@ pub struct TextureData {
     pub rgba: Vec<u8>,
 }
 
-#[derive(Clone)]
-pub struct CpuSubMesh {
-    pub texture_index: Option<usize>,
-    pub vertices: Vec<Vertex3D>,
-    pub indices: Vec<u32>,
-}
-
-#[derive(Clone, Default)]
-pub struct CpuModel {
-    pub submeshes: Vec<CpuSubMesh>,
-    pub textures: Vec<TextureData>,
-    pub aabb_min: Vec3,
-    pub aabb_max: Vec3,
-}
-
-impl CpuModel {
-    pub fn load_glb_bytes(glb_bytes: &[u8]) -> Result<Self, String> {
-        let (doc, buffers, images) =
-            gltf::import_slice(glb_bytes).map_err(|e| format!("glTF import error: {e}"))?;
-
-        let textures: Vec<TextureData> = images
-            .iter()
-            .map(|img| TextureData {
-                width: img.width,
-                height: img.height,
-                rgba: convert_gltf_image_to_rgba(img),
-            })
-            .collect();
-
-        let mut buckets: std::collections::BTreeMap<Option<usize>, (Vec<Vertex3D>, Vec<u32>)> =
-            std::collections::BTreeMap::new();
-        let mut aabb_min = Vec3::splat(f32::INFINITY);
-        let mut aabb_max = Vec3::splat(f32::NEG_INFINITY);
-
-        for scene in doc.scenes() {
-            for node in scene.nodes() {
-                visit_gltf_node_grouped(
-                    &node,
-                    Mat4::IDENTITY,
-                    &buffers,
-                    &mut buckets,
-                    &mut aabb_min,
-                    &mut aabb_max,
-                );
-            }
-        }
-
-        if buckets.is_empty() {
-            aabb_min = Vec3::ZERO;
-            aabb_max = Vec3::ZERO;
-        }
-
-        let submeshes = buckets
-            .into_iter()
-            .map(|(texture_index, (vertices, indices))| CpuSubMesh {
-                texture_index,
-                vertices,
-                indices,
-            })
-            .collect();
-
-        Ok(Self {
-            submeshes,
-            textures,
-            aabb_min,
-            aabb_max,
-        })
-    }
-
-    /// Normalizes imported Sketchfab/CAD board GLBs onto the perfboard (`y = 0.0002`).
-    /// If the model is already in real-world meters (within 15% of `target_length_m`),
-    /// preserves exact CAD X/Z origin so pin anchors align 1:1 without shift.
-    pub fn normalize_to_board_footprint(&mut self, target_length_m: f32) {
-        let size = self.aabb_max - self.aabb_min;
-        let horiz_max = size.x.max(size.z);
-        if horiz_max < 1e-6 {
-            return;
-        }
-        let already_metric = (horiz_max - target_length_m).abs() / target_length_m <= 0.15;
-        let scale = if already_metric {
-            1.0
-        } else {
-            target_length_m / horiz_max
-        };
-
-        let center_x = if already_metric {
-            0.0
-        } else {
-            (self.aabb_min.x + self.aabb_max.x) * 0.5
-        };
-        let center_z = if already_metric {
-            0.0
-        } else {
-            (self.aabb_min.z + self.aabb_max.z) * 0.5
-        };
-        let min_y = self.aabb_min.y;
-
-        for sub in &mut self.submeshes {
-            for v in &mut sub.vertices {
-                v.pos[0] = (v.pos[0] - center_x) * scale;
-                v.pos[1] = (v.pos[1] - min_y) * scale + 0.0002;
-                v.pos[2] = (v.pos[2] - center_z) * scale;
-            }
-        }
-
-        self.aabb_min = Vec3::new(
-            (self.aabb_min.x - center_x) * scale,
-            0.0002,
-            (self.aabb_min.z - center_z) * scale,
-        );
-        self.aabb_max = Vec3::new(
-            (self.aabb_max.x - center_x) * scale,
-            (self.aabb_max.y - min_y) * scale + 0.0002,
-            (self.aabb_max.z - center_z) * scale,
-        );
-    }
-
-    pub fn total_vertices(&self) -> usize {
-        self.submeshes.iter().map(|s| s.vertices.len()).sum()
-    }
-
-    pub fn total_indices(&self) -> usize {
-        self.submeshes.iter().map(|s| s.indices.len()).sum()
-    }
-}
-
 #[derive(Clone, Default)]
 pub struct CpuMesh {
     pub vertices: Vec<Vertex3D>,
     pub indices: Vec<u32>,
-    pub aabb_min: Vec3,
-    pub aabb_max: Vec3,
-    pub base_texture: Option<TextureData>,
 }
 
 impl CpuMesh {
-    pub fn load_glb_bytes(glb_bytes: &[u8]) -> Result<Self, String> {
-        let (doc, buffers, images) =
-            gltf::import_slice(glb_bytes).map_err(|e| format!("glTF import error: {e}"))?;
-
-        let mut out = Self {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            aabb_min: Vec3::splat(f32::INFINITY),
-            aabb_max: Vec3::splat(f32::NEG_INFINITY),
-            base_texture: None,
-        };
-
-        // Extract first baseColor texture if the glTF model embeds one (e.g. KiCad/Blender silkscreen)
-        if let Some(img) = images.first() {
-            let rgba = convert_gltf_image_to_rgba(img);
-            out.base_texture = Some(TextureData {
-                width: img.width,
-                height: img.height,
-                rgba,
-            });
-        }
-
-        for scene in doc.scenes() {
-            for node in scene.nodes() {
-                visit_gltf_node(&node, Mat4::IDENTITY, &buffers, &mut out);
-            }
-        }
-
-        if out.vertices.is_empty() {
-            out.aabb_min = Vec3::ZERO;
-            out.aabb_max = Vec3::ZERO;
-        }
-
-        Ok(out)
-    }
-
     pub fn append_transformed(
         &mut self,
         other: &CpuMesh,
@@ -276,20 +111,19 @@ impl CpuMesh {
         }
     }
 
-    /// Builds the physical 1.6mm FR4 perfboard slab (top surface UV-tiled at exact 2.54mm pitch).
-    pub fn build_perfboard_top_surface() -> Self {
+    /// Builds the UV-tiled top perfboard surface for custom `cols x rows` dimensions at 2.54mm pitch.
+    pub fn build_perfboard_top_surface(cols: u32, rows: u32) -> Self {
         let mut m = Self::default();
-        let hx = PERFBOARD_HALF_X;
-        let hz = PERFBOARD_HALF_Z;
-        let tiles_x = (hx * 2.0) / PERFBOARD_PITCH;
-        let tiles_z = (hz * 2.0) / PERFBOARD_PITCH;
+        let c = cols.clamp(20, 100) as f32;
+        let r = rows.clamp(16, 80) as f32;
+        let hx = c * 0.5 * PERFBOARD_PITCH;
+        let hz = r * 0.5 * PERFBOARD_PITCH;
         let y = -0.00002;
 
-        // Top surface with tiled UVs matching exact 2.54mm grid holes
         let verts = [
-            ([-hx, y,  hz], [0.0, tiles_z]),
-            ([ hx, y,  hz], [tiles_x, tiles_z]),
-            ([ hx, y, -hz], [tiles_x, 0.0]),
+            ([-hx, y,  hz], [0.0, r]),
+            ([ hx, y,  hz], [c, r]),
+            ([ hx, y, -hz], [c, 0.0]),
             ([-hx, y, -hz], [0.0, 0.0]),
         ];
         for (pos, uv) in verts {
@@ -297,7 +131,7 @@ impl CpuMesh {
                 pos,
                 normal: [0.0, 1.0, 0.0],
                 color: [1.0, 1.0, 1.0, 1.0],
-                pbr: [0.08, 0.68, 0.0, 1.0], // pbr.w = 1.0 enables metallic silver solder pad shader path
+                pbr: [0.08, 0.68, 0.0, 1.0],
                 uv,
             });
         }
@@ -305,11 +139,11 @@ impl CpuMesh {
         m
     }
 
-    /// Builds the physical 1.6mm FR4 perfboard body edges, silkscreen border frame, and 4 silver mounting holes.
-    pub fn append_perfboard_frame(&mut self, hovered_hole: Option<Vec3>) {
-        let hx = PERFBOARD_HALF_X;
-        let hz = PERFBOARD_HALF_Z;
-        // FR4 substrate thickness (1.6mm below top surface)
+    /// Builds the 1.6mm FR4 perfboard slab edges, silkscreen border, 4 silver corner holes, and hovered hole ring.
+    pub fn append_perfboard_frame(&mut self, cols: u32, rows: u32, hovered_hole: Option<Vec3>) {
+        let hx = (cols.clamp(20, 100) as f32) * 0.5 * PERFBOARD_PITCH;
+        let hz = (rows.clamp(16, 80) as f32) * 0.5 * PERFBOARD_PITCH;
+
         self.append_box(
             Vec3::new(0.0, -0.00084, 0.0),
             Vec3::new(hx + 0.004, 0.00080, hz + 0.004),
@@ -318,7 +152,7 @@ impl CpuMesh {
             0.75,
             0.0,
         );
-        // Subtle white silkscreen perimeter frame
+
         let frame_col = [0.78, 0.80, 0.84, 1.0];
         let y = 0.00001;
         self.append_box(Vec3::new(0.0, y, -hz - 0.0018), Vec3::new(hx + 0.002, 0.00003, 0.00025), frame_col, 0.0, 0.8, 0.0);
@@ -326,7 +160,6 @@ impl CpuMesh {
         self.append_box(Vec3::new(-hx - 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
         self.append_box(Vec3::new( hx + 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
 
-        // 4 Silver-plated corner mounting pads
         let silver = [0.84, 0.86, 0.90, 1.0];
         for &(cx, cz) in &[
             (-hx - 0.0012, -hz - 0.0012),
@@ -338,22 +171,36 @@ impl CpuMesh {
             self.append_box(Vec3::new(cx, 0.00007, cz), Vec3::new(0.0012, 0.00006, 0.0012), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
         }
 
-        // Interactive hovered 2.54mm perfboard hole highlight ring
         if let Some(hpos) = hovered_hole {
             self.append_box(
                 Vec3::new(hpos.x, 0.00008, hpos.z),
-                Vec3::new(0.00115, 0.00006, 0.00115),
+                Vec3::new(0.00118, 0.00006, 0.00118),
                 [0.35, 0.72, 1.0, 0.95],
                 0.2,
                 0.25,
-                1.1,
+                1.15,
             );
         }
     }
 
-    /// Generates an authentic cylindrical Dupont jumper cable with black connector housings,
-    /// metallic pin contacts, obstacle-avoiding Bezier routing (checks 3D hitboxes so wires
-    /// never clip through boards/LEDs/components), and a continuous 12-sided smooth silicone tube.
+    pub fn append_hitbox_outline(&mut self, aabb: &Aabb3D) {
+        let c = (aabb.min + aabb.max) * 0.5;
+        let h = (aabb.max - aabb.min) * 0.5;
+        let t = 0.00018;
+        let col = [0.22, 0.88, 0.55, 0.90];
+        for &sy in &[-1.0_f32, 1.0] {
+            self.append_box(Vec3::new(c.x, c.y + sy * h.y, c.z - h.z), Vec3::new(h.x, t, t), col, 0.0, 0.5, 0.8);
+            self.append_box(Vec3::new(c.x, c.y + sy * h.y, c.z + h.z), Vec3::new(h.x, t, t), col, 0.0, 0.5, 0.8);
+            self.append_box(Vec3::new(c.x - h.x, c.y + sy * h.y, c.z), Vec3::new(t, t, h.z), col, 0.0, 0.5, 0.8);
+            self.append_box(Vec3::new(c.x + h.x, c.y + sy * h.y, c.z), Vec3::new(t, t, h.z), col, 0.0, 0.5, 0.8);
+        }
+        for &sx in &[-1.0_f32, 1.0] {
+            for &sz in &[-1.0_f32, 1.0] {
+                self.append_box(Vec3::new(c.x + sx * h.x, c.y, c.z + sz * h.z), Vec3::new(t, h.y, t), col, 0.0, 0.5, 0.8);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn append_spline_wire(
         &mut self,
@@ -363,21 +210,13 @@ impl CpuMesh {
         signal_level: f32,
         pulse_phase: f32,
         selected: bool,
-        obstacles: &[crate::picking::Aabb3D],
+        obstacles: &[Aabb3D],
     ) {
-        // 1. Dupont connector housings + metallic crimp pins at both ends
         let housing_h = 0.0068_f32;
         let dupont_black = [0.065, 0.068, 0.075, 1.0];
         let pin_metal = [0.88, 0.76, 0.30, 1.0];
         for &anchor in &[start, end] {
-            self.append_box(
-                anchor + Vec3::Y * 0.0005,
-                Vec3::new(0.00032, 0.0007, 0.00032),
-                pin_metal,
-                0.92,
-                0.20,
-                0.0,
-            );
+            self.append_box(anchor + Vec3::Y * 0.0005, Vec3::new(0.00032, 0.0007, 0.00032), pin_metal, 0.92, 0.20, 0.0);
             self.append_box(
                 anchor + Vec3::Y * (0.0009 + housing_h * 0.5),
                 Vec3::new(0.00105, housing_h * 0.5, 0.00105),
@@ -396,7 +235,6 @@ impl CpuMesh {
             );
         }
 
-        // 2. Obstacle-avoiding cubic Bezier arch: lift arch above any intersected component/board hitbox
         let p0 = start + Vec3::Y * (housing_h + 0.0006);
         let p3 = end + Vec3::Y * (housing_h + 0.0006);
         let span = (p3 - p0).length();
@@ -502,8 +340,6 @@ impl CpuMesh {
         }
     }
 
-    /// Draws a tinned silver solder bridge on the perfboard surface linking a component lead pad
-    /// to an adjacent perfboard hole where the Dupont jumper plugs in (no clipping through components).
     pub fn append_solder_bridge(&mut self, from_pad: Vec3, to_pad: Vec3) {
         let mid = (from_pad + to_pad) * 0.5;
         let delta = to_pad - from_pad;
@@ -533,31 +369,25 @@ pub fn generate_perfboard_cell_texture() -> TextureData {
             let dy = (y as f32 + 0.5 - center) / center;
             let r = (dx * dx + dy * dy).sqrt();
 
-            // Fine FR4 fiberglass weave texture
             let wx = ((x as f32) * 0.14).sin();
             let wy = ((y as f32) * 0.14).sin();
             let weave = (wx * wy * 3.5) as i16;
 
             let (cr, cg, cb) = if r < 0.33 {
-                // Deep dark through-hole drill
                 (6u8, 7u8, 9u8)
             } else if r < 0.39 {
-                // Smooth inner plated copper/tin barrel gradient
                 let t = (r - 0.33) / 0.06;
                 let v = (48.0 + t * 130.0) as u8;
                 (v, v, (v as u16 + 6).min(255) as u8)
             } else if r < 0.72 {
-                // Brushed tinned silver annular solder ring pad with subtle radial specular sheen
                 let radial = 1.0 - ((r - 0.55).abs() / 0.17).clamp(0.0, 1.0);
                 let base = (206.0 + radial * 32.0).min(242.0) as u8;
                 (base, base, (base as u16 + 7).min(248) as u8)
             } else if r < 0.76 {
-                // Anti-aliased solder-mask bevel transition
                 let t = (r - 0.72) / 0.04;
                 let v = (180.0 * (1.0 - t) + 22.0 * t) as u8;
                 (v, v, (v as u16 + 4).min(255) as u8)
             } else {
-                // Matte black FR4 solder mask
                 (
                     (20 + weave).clamp(12, 28) as u8,
                     (21 + weave).clamp(13, 29) as u8,
@@ -580,20 +410,6 @@ pub fn generate_perfboard_cell_texture() -> TextureData {
     }
 }
 
-fn convert_gltf_image_to_rgba(img: &gltf::image::Data) -> Vec<u8> {
-    match img.format {
-        gltf::image::Format::R8G8B8A8 => img.pixels.clone(),
-        gltf::image::Format::R8G8B8 => {
-            let mut out = Vec::with_capacity((img.width * img.height * 4) as usize);
-            for &[r, g, b] in img.pixels.as_chunks::<3>().0 {
-                out.extend_from_slice(&[r, g, b, 255]);
-            }
-            out
-        }
-        _ => vec![255u8; (img.width * img.height * 4) as usize],
-    }
-}
-
 fn cubic_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
     let u = 1.0 - t;
     let tt = t * t;
@@ -601,147 +417,4 @@ fn cubic_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
     let uuu = uu * u;
     let ttt = tt * t;
     p0 * uuu + p1 * (3.0 * uu * t) + p2 * (3.0 * u * tt) + p3 * ttt
-}
-
-fn visit_gltf_node(
-    node: &gltf::Node<'_>,
-    parent_transform: Mat4,
-    buffers: &[gltf::buffer::Data],
-    out: &mut CpuMesh,
-) {
-    let local = Mat4::from_cols_array_2d(&node.transform().matrix());
-    let world = parent_transform * local;
-    let normal_mat = world.inverse().transpose();
-
-    if let Some(mesh) = node.mesh() {
-        for prim in mesh.primitives() {
-            let reader = prim.reader(|buffer| Some(&buffers[buffer.index()]));
-            let Some(pos_iter) = reader.read_positions() else {
-                continue;
-            };
-            let positions: Vec<[f32; 3]> = pos_iter.collect();
-            let normals: Vec<[f32; 3]> = reader
-                .read_normals()
-                .map(|it| it.collect())
-                .unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()]);
-            let uvs: Vec<[f32; 2]> = reader
-                .read_tex_coords(0)
-                .map(|tc| tc.into_f32().collect())
-                .unwrap_or_else(|| vec![[0.5, 0.5]; positions.len()]);
-
-            let pbr = prim.material().pbr_metallic_roughness();
-            let color = pbr.base_color_factor();
-            let metallic = pbr.metallic_factor();
-            let roughness = pbr.roughness_factor();
-            let emissive_rgb = prim.material().emissive_factor();
-            let emissive = emissive_rgb[0].max(emissive_rgb[1]).max(emissive_rgb[2]);
-
-            let base_vertex = out.vertices.len() as u32;
-            for ((p, n), uv) in positions.iter().zip(normals.iter()).zip(uvs.iter()) {
-                let wp = (world * Vec3::from_array(*p).extend(1.0)).truncate();
-                let wn = (normal_mat * Vec3::from_array(*n).extend(0.0))
-                    .truncate()
-                    .normalize_or_zero();
-                out.aabb_min = out.aabb_min.min(wp);
-                out.aabb_max = out.aabb_max.max(wp);
-
-                out.vertices.push(Vertex3D {
-                    pos: wp.to_array(),
-                    normal: wn.to_array(),
-                    color,
-                    pbr: [metallic, roughness, emissive, 0.0],
-                    uv: *uv,
-                });
-            }
-
-            if let Some(idx_reader) = reader.read_indices() {
-                for idx in idx_reader.into_u32() {
-                    out.indices.push(base_vertex + idx);
-                }
-            } else {
-                for idx in 0..(positions.len() as u32) {
-                    out.indices.push(base_vertex + idx);
-                }
-            }
-        }
-    }
-
-    for child in node.children() {
-        visit_gltf_node(&child, world, buffers, out);
-    }
-}
-
-fn visit_gltf_node_grouped(
-    node: &gltf::Node<'_>,
-    parent_transform: Mat4,
-    buffers: &[gltf::buffer::Data],
-    buckets: &mut std::collections::BTreeMap<Option<usize>, (Vec<Vertex3D>, Vec<u32>)>,
-    aabb_min: &mut Vec3,
-    aabb_max: &mut Vec3,
-) {
-    let local = Mat4::from_cols_array_2d(&node.transform().matrix());
-    let world = parent_transform * local;
-    let normal_mat = world.inverse().transpose();
-
-    if let Some(mesh) = node.mesh() {
-        for prim in mesh.primitives() {
-            let reader = prim.reader(|buffer| Some(&buffers[buffer.index()]));
-            let Some(pos_iter) = reader.read_positions() else {
-                continue;
-            };
-            let positions: Vec<[f32; 3]> = pos_iter.collect();
-            let normals: Vec<[f32; 3]> = reader
-                .read_normals()
-                .map(|it| it.collect())
-                .unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()]);
-            let uvs: Vec<[f32; 2]> = reader
-                .read_tex_coords(0)
-                .map(|tc| tc.into_f32().collect())
-                .unwrap_or_else(|| vec![[0.5, 0.5]; positions.len()]);
-
-            let pbr = prim.material().pbr_metallic_roughness();
-            let tex_idx = pbr
-                .base_color_texture()
-                .map(|info| info.texture().source().index());
-            let color = pbr.base_color_factor();
-            let metallic = pbr.metallic_factor();
-            let roughness = pbr.roughness_factor();
-            let emissive_rgb = prim.material().emissive_factor();
-            let emissive = emissive_rgb[0].max(emissive_rgb[1]).max(emissive_rgb[2]);
-
-            let (verts, idxs) = buckets.entry(tex_idx).or_default();
-            let base_vertex = verts.len() as u32;
-
-            for ((p, n), uv) in positions.iter().zip(normals.iter()).zip(uvs.iter()) {
-                let wp = (world * Vec3::from_array(*p).extend(1.0)).truncate();
-                let wn = (normal_mat * Vec3::from_array(*n).extend(0.0))
-                    .truncate()
-                    .normalize_or_zero();
-                *aabb_min = aabb_min.min(wp);
-                *aabb_max = aabb_max.max(wp);
-
-                verts.push(Vertex3D {
-                    pos: wp.to_array(),
-                    normal: wn.to_array(),
-                    color,
-                    pbr: [metallic, roughness, emissive, 0.0],
-                    uv: *uv,
-                });
-            }
-
-            if let Some(idx_reader) = reader.read_indices() {
-                for idx in idx_reader.into_u32() {
-                    idxs.push(base_vertex + idx);
-                }
-            } else {
-                for idx in 0..(positions.len() as u32) {
-                    idxs.push(base_vertex + idx);
-                }
-            }
-        }
-    }
-
-    for child in node.children() {
-        visit_gltf_node_grouped(&child, world, buffers, buckets, aabb_min, aabb_max);
-    }
 }

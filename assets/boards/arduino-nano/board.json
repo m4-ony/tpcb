@@ -1,0 +1,720 @@
+{
+  "id": "arduino-nano",
+  "name": "Arduino Nano (ATmega328P)",
+  "vendor": "Arduino",
+  "model": "procedural",
+  "pins": [
+    {
+      "id": 13,
+      "name": "D13",
+      "kind": "gpio",
+      "anchor": "d13",
+      "functions": [
+        "GPIO",
+        "LED_BUILTIN",
+        "SCK"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 100,
+      "name": "3V3",
+      "kind": "power",
+      "anchor": "3v3",
+      "functions": [
+        "3.3V_OUT"
+      ],
+      "bus": null,
+      "voltage": 3.3
+    },
+    {
+      "id": 105,
+      "name": "AREF",
+      "kind": "adc",
+      "anchor": "aref",
+      "functions": [
+        "AREF"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 14,
+      "name": "A0",
+      "kind": "adc",
+      "anchor": "a0",
+      "functions": [
+        "ADC0"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 15,
+      "name": "A1",
+      "kind": "adc",
+      "anchor": "a1",
+      "functions": [
+        "ADC1"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 16,
+      "name": "A2",
+      "kind": "adc",
+      "anchor": "a2",
+      "functions": [
+        "ADC2"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 17,
+      "name": "A3",
+      "kind": "adc",
+      "anchor": "a3",
+      "functions": [
+        "ADC3"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 18,
+      "name": "A4",
+      "kind": "gpio",
+      "anchor": "a4",
+      "functions": [
+        "ADC4",
+        "I2C_SDA"
+      ],
+      "bus": "I2C0_SDA",
+      "voltage": null
+    },
+    {
+      "id": 19,
+      "name": "A5",
+      "kind": "gpio",
+      "anchor": "a5",
+      "functions": [
+        "ADC5",
+        "I2C_SCL"
+      ],
+      "bus": "I2C0_SCL",
+      "voltage": null
+    },
+    {
+      "id": 20,
+      "name": "A6",
+      "kind": "input_only",
+      "anchor": "a6",
+      "functions": [
+        "ADC6"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 21,
+      "name": "A7",
+      "kind": "input_only",
+      "anchor": "a7",
+      "functions": [
+        "ADC7"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 101,
+      "name": "5V",
+      "kind": "power",
+      "anchor": "5v",
+      "functions": [
+        "5V_OUT"
+      ],
+      "bus": null,
+      "voltage": 5.0
+    },
+    {
+      "id": 106,
+      "name": "RST",
+      "kind": "input_only",
+      "anchor": "rst",
+      "functions": [
+        "RESET"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 102,
+      "name": "GND",
+      "kind": "ground",
+      "anchor": "gnd",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 104,
+      "name": "VIN",
+      "kind": "power",
+      "anchor": "vin",
+      "functions": [
+        "VIN"
+      ],
+      "bus": null,
+      "voltage": 9.0
+    },
+    {
+      "id": 12,
+      "name": "D12",
+      "kind": "gpio",
+      "anchor": "d12",
+      "functions": [
+        "GPIO",
+        "MISO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 11,
+      "name": "D11",
+      "kind": "gpio",
+      "anchor": "d11",
+      "functions": [
+        "GPIO",
+        "PWM",
+        "MOSI"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 10,
+      "name": "D10",
+      "kind": "gpio",
+      "anchor": "d10",
+      "functions": [
+        "GPIO",
+        "PWM",
+        "SS"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 9,
+      "name": "D9",
+      "kind": "gpio",
+      "anchor": "d9",
+      "functions": [
+        "GPIO",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 8,
+      "name": "D8",
+      "kind": "gpio",
+      "anchor": "d8",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 7,
+      "name": "D7",
+      "kind": "gpio",
+      "anchor": "d7",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 6,
+      "name": "D6",
+      "kind": "gpio",
+      "anchor": "d6",
+      "functions": [
+        "GPIO",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 5,
+      "name": "D5",
+      "kind": "gpio",
+      "anchor": "d5",
+      "functions": [
+        "GPIO",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 4,
+      "name": "D4",
+      "kind": "gpio",
+      "anchor": "d4",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 3,
+      "name": "D3",
+      "kind": "gpio",
+      "anchor": "d3",
+      "functions": [
+        "GPIO",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 2,
+      "name": "D2",
+      "kind": "gpio",
+      "anchor": "d2",
+      "functions": [
+        "GPIO",
+        "INT0"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 103,
+      "name": "GND2",
+      "kind": "ground",
+      "anchor": "gnd2",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 107,
+      "name": "RST2",
+      "kind": "input_only",
+      "anchor": "rst2",
+      "functions": [
+        "RESET"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 0,
+      "name": "D0",
+      "kind": "gpio",
+      "anchor": "d0",
+      "functions": [
+        "UART_RX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 1,
+      "name": "D1",
+      "kind": "gpio",
+      "anchor": "d1",
+      "functions": [
+        "UART_TX"
+      ],
+      "bus": null,
+      "voltage": null
+    }
+  ],
+  "buses": [],
+  "power": {
+    "logic_v": 5.0,
+    "vin": 5.0,
+    "max_ma": 500
+  },
+  "anchors": {
+    "3v3": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "5v": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a0": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a1": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a2": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a3": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a4": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a5": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a6": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "a7": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "aref": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d0": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d1": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d10": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d11": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d12": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d13": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d2": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d3": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d4": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d5": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d6": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d7": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d8": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "d9": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd2": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "rst": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "rst2": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vin": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

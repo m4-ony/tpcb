@@ -1,5 +1,6 @@
 pub mod camera;
 pub mod mesh;
+pub mod models;
 pub mod picking;
 
 use std::collections::HashMap;
@@ -9,26 +10,11 @@ use glam::{Mat4, Quat, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use camera::OrbitCamera;
-pub use mesh::{
-    CpuMesh, CpuModel, PERFBOARD_HALF_X, PERFBOARD_HALF_Z, PERFBOARD_PITCH, TextureData, Vertex3D,
-    generate_perfboard_cell_texture,
-};
+pub use mesh::{CpuMesh, PERFBOARD_PITCH, TextureData, Vertex3D, generate_perfboard_cell_texture};
 pub use picking::{
     Aabb3D, PickTarget, can_place_component, collect_scene_hitboxes, pick_scene, ray_plane_y,
     snap_perfboard_hole, snap_perfboard_hole_coords,
 };
-
-struct GpuSubMesh {
-    vbuf: wgpu::Buffer,
-    ibuf: wgpu::Buffer,
-    index_count: u32,
-    texture_index: Option<usize>,
-}
-
-struct GpuBoardModel {
-    submeshes: Vec<GpuSubMesh>,
-    textures: Vec<wgpu::BindGroup>,
-}
 
 use tpcb_core::{AssetRegistry, PinAnalysis, PinUsageStatus, Project, SimType, WireEndpoint};
 use tpcb_sim::SimEngine;
@@ -38,6 +24,12 @@ use tpcb_sim::SimEngine;
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     eye_pos: [f32; 4],
+}
+
+struct GpuMeshBuffers {
+    vbuf: wgpu::Buffer,
+    ibuf: wgpu::Buffer,
+    index_count: u32,
 }
 
 pub struct SceneRenderParams<'a> {
@@ -52,30 +44,30 @@ pub struct SceneRenderParams<'a> {
     pub pending_wire_start: Option<&'a WireEndpoint>,
     pub cursor_world_on_plane: Option<Vec3>,
     pub pulse_phase: f32,
+    pub show_hitboxes: bool,
 }
 
 pub struct ViewportRenderer {
     pipeline: wgpu::RenderPipeline,
     cam_buffer: wgpu::Buffer,
     cam_bind_group: wgpu::BindGroup,
-    tex_bind_group_layout: wgpu::BindGroupLayout,
     white_bind_group: wgpu::BindGroup,
     perfboard_bind_group: wgpu::BindGroup,
-    perfboard_vbuf: wgpu::Buffer,
-    perfboard_ibuf: wgpu::Buffer,
-    perfboard_index_count: u32,
+    perfboard_gpu: GpuMeshBuffers,
+    perfboard_dims: (u32, u32),
     color_texture: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     egui_tex_id: egui::TextureId,
     size: [u32; 2],
-    board_gpu_cache: HashMap<String, GpuBoardModel>,
-    comp_mesh_cache: HashMap<String, CpuMesh>,
+    board_gpu_cache: HashMap<String, GpuMeshBuffers>,
+    comp_mesh_cache: HashMap<(String, bool), CpuMesh>,
 }
 
 impl ViewportRenderer {
-    pub fn new(render_state: &RenderState, registry: &AssetRegistry) -> Self {
+    /// Initializes wgpu pipeline & 512px mipmapped perfboard texture in < 40ms (lazy board caching).
+    pub fn new(render_state: &RenderState) -> Self {
         let device = &render_state.device;
         let queue = &render_state.queue;
 
@@ -107,28 +99,27 @@ impl ViewportRenderer {
             }],
         });
 
-        let tex_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("tpcb_tex_bgl"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        },
-                        count: None,
+        let tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tpcb_tex_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                ],
-            });
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
 
         let cam_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tpcb_cam_bg"),
@@ -147,7 +138,7 @@ impl ViewportRenderer {
         let white_bind_group = create_texture_bind_group(
             device,
             queue,
-            &tex_bind_group_layout,
+            &tex_bgl,
             &white_tex,
             wgpu::AddressMode::ClampToEdge,
             "tpcb_white_tex",
@@ -157,28 +148,19 @@ impl ViewportRenderer {
         let perfboard_bind_group = create_texture_bind_group(
             device,
             queue,
-            &tex_bind_group_layout,
+            &tex_bgl,
             &perf_tex,
             wgpu::AddressMode::Repeat,
             "tpcb_perfboard_tex",
         );
 
-        let perf_mesh = CpuMesh::build_perfboard_top_surface();
-        let perfboard_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("tpcb_perfboard_vbuf"),
-            contents: bytemuck::cast_slice(&perf_mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let perfboard_ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("tpcb_perfboard_ibuf"),
-            contents: bytemuck::cast_slice(&perf_mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let perfboard_index_count = perf_mesh.indices.len() as u32;
+        let perfboard_dims = (50, 36);
+        let perf_mesh = CpuMesh::build_perfboard_top_surface(perfboard_dims.0, perfboard_dims.1);
+        let perfboard_gpu = upload_cpu_mesh(device, &perf_mesh, "tpcb_perfboard");
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("tpcb_3d_pipeline_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&tex_bind_group_layout)],
+            bind_group_layouts: &[Some(&cam_bgl), Some(&tex_bgl)],
             immediate_size: 0,
         });
 
@@ -240,16 +222,14 @@ impl ViewportRenderer {
             .write()
             .register_native_texture(device, &color_view, wgpu::FilterMode::Linear);
 
-        let mut renderer = Self {
+        Self {
             pipeline,
             cam_buffer,
             cam_bind_group,
-            tex_bind_group_layout,
             white_bind_group,
             perfboard_bind_group,
-            perfboard_vbuf,
-            perfboard_ibuf,
-            perfboard_index_count,
+            perfboard_gpu,
+            perfboard_dims,
             color_texture,
             color_view,
             depth_texture,
@@ -258,71 +238,6 @@ impl ViewportRenderer {
             size: initial_size,
             board_gpu_cache: HashMap::new(),
             comp_mesh_cache: HashMap::new(),
-        };
-        renderer.preload_assets(device, queue, registry);
-        renderer
-    }
-
-    pub fn preload_assets(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        registry: &AssetRegistry,
-    ) {
-        for (id, bytes) in &registry.board_models {
-            if self.board_gpu_cache.contains_key(id) {
-                continue;
-            }
-            if let Ok(mut model) = CpuModel::load_glb_bytes(bytes) {
-                let target_len = if id == "arduino-uno" { 0.0686 } else { 0.0520 };
-                model.normalize_to_board_footprint(target_len);
-
-                let textures: Vec<wgpu::BindGroup> = model
-                    .textures
-                    .iter()
-                    .enumerate()
-                    .map(|(i, tex)| {
-                        create_texture_bind_group(
-                            device,
-                            queue,
-                            &self.tex_bind_group_layout,
-                            tex,
-                            wgpu::AddressMode::ClampToEdge,
-                            &format!("board_{id}_tex_{i}"),
-                        )
-                    })
-                    .collect();
-
-                let submeshes: Vec<GpuSubMesh> = model
-                    .submeshes
-                    .iter()
-                    .filter(|s| !s.indices.is_empty())
-                    .map(|s| GpuSubMesh {
-                        vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some(&format!("board_{id}_vbuf")),
-                            contents: bytemuck::cast_slice(&s.vertices),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        }),
-                        ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some(&format!("board_{id}_ibuf")),
-                            contents: bytemuck::cast_slice(&s.indices),
-                            usage: wgpu::BufferUsages::INDEX,
-                        }),
-                        index_count: s.indices.len() as u32,
-                        texture_index: s.texture_index,
-                    })
-                    .collect();
-
-                self.board_gpu_cache
-                    .insert(id.clone(), GpuBoardModel { submeshes, textures });
-            }
-        }
-        for (id, bytes) in &registry.component_models {
-            if !self.comp_mesh_cache.contains_key(id)
-                && let Ok(mesh) = CpuMesh::load_glb_bytes(bytes)
-            {
-                self.comp_mesh_cache.insert(id.clone(), mesh);
-            }
         }
     }
 
@@ -358,6 +273,25 @@ impl ViewportRenderer {
                 );
         }
 
+        // Rebuild perfboard quad dynamically whenever user changes custom board size
+        let req_dims = (
+            params.project.scene.perfboard_cols.clamp(20, 100),
+            params.project.scene.perfboard_rows.clamp(16, 80),
+        );
+        if self.perfboard_dims != req_dims {
+            let perf_mesh = CpuMesh::build_perfboard_top_surface(req_dims.0, req_dims.1);
+            self.perfboard_gpu = upload_cpu_mesh(&render_state.device, &perf_mesh, "tpcb_perfboard");
+            self.perfboard_dims = req_dims;
+        }
+
+        // Lazy-upload active board procedural CAD mesh to static VRAM once
+        let board_id = &params.project.scene.board_id;
+        if !self.board_gpu_cache.contains_key(board_id) {
+            let mesh = models::build_board_mesh(board_id);
+            let gpu = upload_cpu_mesh(&render_state.device, &mesh, board_id);
+            self.board_gpu_cache.insert(board_id.clone(), gpu);
+        }
+
         let aspect = (w as f32) / (h as f32);
         let eye = camera.eye_position();
         let cam_u = CameraUniform {
@@ -369,30 +303,8 @@ impl ViewportRenderer {
             .write_buffer(&self.cam_buffer, 0, bytemuck::bytes_of(&cam_u));
 
         let batch = self.build_scene_batch(params);
-
-        let vbuf = if !batch.vertices.is_empty() {
-            Some(
-                render_state
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("tpcb_frame_vbuf"),
-                        contents: bytemuck::cast_slice(&batch.vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
-                    }),
-            )
-        } else {
-            None
-        };
-        let ibuf = if !batch.indices.is_empty() {
-            Some(
-                render_state
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("tpcb_frame_ibuf"),
-                        contents: bytemuck::cast_slice(&batch.indices),
-                        usage: wgpu::BufferUsages::INDEX,
-                    }),
-            )
+        let dynamic_gpu = if !batch.indices.is_empty() {
+            Some(upload_cpu_mesh(&render_state.device, &batch, "tpcb_frame_dyn"))
         } else {
             None
         };
@@ -413,9 +325,9 @@ impl ViewportRenderer {
                     depth_slice: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.085,
-                            g: 0.088,
-                            b: 0.095,
+                            r: 0.082,
+                            g: 0.086,
+                            b: 0.094,
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
@@ -437,62 +349,58 @@ impl ViewportRenderer {
             rpass.set_pipeline(&self.pipeline);
             rpass.set_bind_group(0, &self.cam_bind_group, &[]);
 
-            // Pass 1: Interactive Black/Silver 2.54mm Perfboard surface
+            // Pass 1: Custom-sized Black/Silver Perfboard surface
             rpass.set_bind_group(1, &self.perfboard_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.perfboard_vbuf.slice(..));
-            rpass.set_index_buffer(self.perfboard_ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            rpass.draw_indexed(0..self.perfboard_index_count, 0, 0..1);
+            rpass.set_vertex_buffer(0, self.perfboard_gpu.vbuf.slice(..));
+            rpass.set_index_buffer(self.perfboard_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            rpass.draw_indexed(0..self.perfboard_gpu.index_count, 0, 0..1);
 
-            // Pass 2: Static GPU-cached multi-material / multi-texture board model (0 bytes/frame upload!)
-            if let Some(gpu_board) = self.board_gpu_cache.get(&params.project.scene.board_id) {
-                for sub in &gpu_board.submeshes {
-                    let bg = sub
-                        .texture_index
-                        .and_then(|idx| gpu_board.textures.get(idx))
-                        .unwrap_or(&self.white_bind_group);
-                    rpass.set_bind_group(1, bg, &[]);
-                    rpass.set_vertex_buffer(0, sub.vbuf.slice(..));
-                    rpass.set_index_buffer(sub.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rpass.draw_indexed(0..sub.index_count, 0, 0..1);
-                }
+            // Pass 2: Static VRAM-cached procedural CAD microcontroller board
+            rpass.set_bind_group(1, &self.white_bind_group, &[]);
+            if let Some(board_gpu) = self.board_gpu_cache.get(board_id) {
+                rpass.set_vertex_buffer(0, board_gpu.vbuf.slice(..));
+                rpass.set_index_buffer(board_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.draw_indexed(0..board_gpu.index_count, 0, 0..1);
             }
 
-            // Pass 3: Perfboard frame, dynamic components, pins, and 3D spline wires
-            if let (Some(vb), Some(ib)) = (&vbuf, &ibuf) {
-                rpass.set_bind_group(1, &self.white_bind_group, &[]);
-                rpass.set_vertex_buffer(0, vb.slice(..));
-                rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                rpass.draw_indexed(0..(batch.indices.len() as u32), 0, 0..1);
+            // Pass 3: Perfboard frame, interactive components, pins, Dupont wires, optional hitboxes
+            if let Some(dyn_gpu) = &dynamic_gpu {
+                rpass.set_vertex_buffer(0, dyn_gpu.vbuf.slice(..));
+                rpass.set_index_buffer(dyn_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.draw_indexed(0..dyn_gpu.index_count, 0, 0..1);
             }
         }
 
         render_state.queue.submit(std::iter::once(encoder.finish()));
     }
 
-    fn build_scene_batch(&self, p: &SceneRenderParams<'_>) -> CpuMesh {
+    fn build_scene_batch(&mut self, p: &SceneRenderParams<'_>) -> CpuMesh {
         let mut scene = CpuMesh::default();
+        let cols = p.project.scene.perfboard_cols;
+        let rows = p.project.scene.perfboard_rows;
+        let half_x = p.project.scene.perfboard_half_x();
+        let half_z = p.project.scene.perfboard_half_z();
 
-        // Hovered 2.54mm perfboard hole highlight
         let hovered_hole = p.cursor_world_on_plane.and_then(|hit| {
-            if hit.x.abs() <= PERFBOARD_HALF_X && hit.z.abs() <= PERFBOARD_HALF_Z {
-                Some(Vec3::from_array(snap_perfboard_hole(hit)))
+            if hit.x.abs() <= half_x && hit.z.abs() <= half_z {
+                Some(Vec3::from_array(snap_perfboard_hole(hit, cols, rows)))
             } else {
                 None
             }
         });
-        scene.append_perfboard_frame(hovered_hole);
+        scene.append_perfboard_frame(cols, rows, hovered_hole);
 
-        // Built-in onboard LED indicator on GPIO2 (ESP32) or D13 (Uno)
-        let builtin_pin = if p.project.scene.board_id == "arduino-uno" {
-            13
-        } else {
-            2
+        // Onboard LED glow (GPIO2 on ESP32, D13 on Uno/Nano, GP25 on Pico, PC13 on Blue Pill)
+        let builtin_pin = match p.project.scene.board_id.as_str() {
+            "arduino-uno" | "arduino-nano" | "stm32-bluepill" => 13,
+            "rp2040-pico" => 25,
+            _ => 2,
         };
         if let Some(ps) = p.sim.pin_states.get(&builtin_pin)
             && ps.level > 0.05
         {
             scene.append_box(
-                Vec3::new(0.0055, 0.0022, 0.019),
+                Vec3::new(0.0052, 0.0022, 0.018),
                 Vec3::new(0.0008, 0.0004, 0.0005),
                 [0.20, 0.65, 1.0, 1.0],
                 0.0,
@@ -501,7 +409,7 @@ impl ViewportRenderer {
             );
         }
 
-        // 2. Board Pin Anchors
+        // Board Pin Anchors
         if let Some(board) = p.registry.board(&p.project.scene.board_id) {
             for pin in &board.pins {
                 let Some(anchor) = board.pin_anchor(pin) else {
@@ -514,14 +422,7 @@ impl ViewportRenderer {
                 );
                 let is_selected = p.selected_board_pin == Some(pin.id)
                     || matches!(p.pending_wire_start, Some(WireEndpoint::BoardPin { pin_id }) if *pin_id == pin.id);
-
-                let sim_lvl = p
-                    .sim
-                    .pin_states
-                    .get(&pin.id)
-                    .map(|s| s.level)
-                    .unwrap_or(0.0);
-
+                let sim_lvl = p.sim.pin_states.get(&pin.id).map(|s| s.level).unwrap_or(0.0);
                 let status = p
                     .pin_analysis
                     .board_pins
@@ -545,60 +446,41 @@ impl ViewportRenderer {
                     emissive = 1.4;
                 }
 
-                let half = if is_hovered || is_selected {
-                    0.00072
-                } else {
-                    0.00048
-                };
+                let half = if is_hovered || is_selected { 0.00072 } else { 0.00046 };
                 scene.append_box(pos, Vec3::splat(half), col, 0.2, 0.3, emissive);
             }
         }
 
-        // 3. Placed Components
+        // Placed Interactive Components
         for inst in &p.project.scene.components {
+            let key = (inst.comp_id.clone(), inst.pressed);
+            let comp_mesh = self
+                .comp_mesh_cache
+                .entry(key)
+                .or_insert_with(|| models::build_component_mesh(&inst.comp_id, inst.pressed));
+
             let rot = Quat::from_rotation_y(inst.rotation_deg.to_radians());
             let pos = Vec3::from_array(inst.position);
             let model_mat = Mat4::from_rotation_translation(rot, pos);
-
             let sim_state = p.sim.component_states.get(&inst.instance_id);
             let glow = sim_state.map(|s| (s.glow_color, s.brightness));
 
-            if let Some(comp_mesh) = self.comp_mesh_cache.get(&inst.comp_id) {
-                scene.append_transformed(comp_mesh, model_mat, glow);
-            }
+            scene.append_transformed(comp_mesh, model_mat, glow);
 
             if let Some(def) = p.registry.component(&inst.comp_id) {
                 if def.sim.kind == SimType::Servo
                     && let Some(st) = sim_state
                 {
-                    let horn_rot =
-                        rot * Quat::from_rotation_y((st.servo_angle_deg - 90.0).to_radians());
+                    let horn_rot = rot * Quat::from_rotation_y((st.servo_angle_deg - 90.0).to_radians());
                     let pivot = pos + rot * Vec3::new(-0.0052, 0.0215, 0.0);
                     let mut horn = CpuMesh::default();
-                    horn.append_box(
-                        Vec3::new(0.0045, 0.0, 0.0),
-                        Vec3::new(0.0065, 0.0007, 0.0016),
-                        [0.95, 0.95, 0.97, 1.0],
-                        0.1,
-                        0.3,
-                        0.2,
-                    );
-                    scene.append_transformed(
-                        &horn,
-                        Mat4::from_rotation_translation(horn_rot, pivot),
-                        None,
-                    );
+                    horn.append_box(Vec3::new(0.0045, 0.0, 0.0), Vec3::new(0.0065, 0.0007, 0.0016), [0.95, 0.95, 0.97, 1.0], 0.1, 0.3, 0.2);
+                    scene.append_transformed(&horn, Mat4::from_rotation_translation(horn_rot, pivot), None);
                 }
 
                 if p.selected_component == Some(inst.instance_id) {
-                    scene.append_box(
-                        pos + Vec3::Y * 0.00025,
-                        Vec3::new(0.0075, 0.0002, 0.0075),
-                        [0.28, 0.52, 0.88, 0.85],
-                        0.1,
-                        0.4,
-                        0.65,
-                    );
+                    let hb = picking::component_hitbox(&inst.comp_id, inst.position, inst.rotation_deg);
+                    scene.append_hitbox_outline(&hb);
                 }
 
                 for cpin in &def.pins {
@@ -619,15 +501,22 @@ impl ViewportRenderer {
                         } else {
                             ([0.35, 0.78, 0.98, 1.0], 0.25)
                         };
-                        let h = if hovered || pending { 0.00072 } else { 0.00046 };
+                        let h = if hovered || pending { 0.00072 } else { 0.00044 };
                         scene.append_box(wp, Vec3::splat(h), pcol, 0.3, 0.3, pem);
                     }
                 }
             }
         }
 
-        // 4. 3D Cylindrical Dupont Wires with Perfboard Solder Bridges & Hitbox Obstacle Avoidance
+        // Hitboxes (for obstacle avoidance + optional debug overlay)
         let obstacles = collect_scene_hitboxes(p.project);
+        if p.show_hitboxes {
+            for hb in &obstacles {
+                scene.append_hitbox_outline(hb);
+            }
+        }
+
+        // Cylindrical Dupont Jumper Wires + Solder Bridges
         for wire in &p.project.scene.wires {
             if let (Some((a_pad, a_plug)), Some((b_pad, b_plug))) = (
                 resolve_wire_plug(&wire.from, p.project, p.registry),
@@ -645,7 +534,7 @@ impl ViewportRenderer {
             }
         }
 
-        // 5. Live Pending Wire Preview
+        // Live Pending Wire Preview
         if let Some(start_ep) = p.pending_wire_start
             && let Some((start_pad, start_plug)) = resolve_wire_plug(start_ep, p.project, p.registry)
         {
@@ -674,10 +563,24 @@ impl ViewportRenderer {
     }
 }
 
-/// Resolves `(lead_pad_pos, dupont_plug_pos)` for a wire endpoint.
-/// For through-hole component pins sitting flush on the perfboard (`y < 1.5mm`),
-/// shifts the Dupont plug cleanly by 2.54mm (1 hole) along the pin's outward normal
-/// so the connector never clips through the component dome, connected by a silver solder bridge.
+fn upload_cpu_mesh(device: &wgpu::Device, mesh: &CpuMesh, label: &str) -> GpuMeshBuffers {
+    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(&format!("{label}_vbuf")),
+        contents: bytemuck::cast_slice(&mesh.vertices),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(&format!("{label}_ibuf")),
+        contents: bytemuck::cast_slice(&mesh.indices),
+        usage: wgpu::BufferUsages::INDEX,
+    });
+    GpuMeshBuffers {
+        vbuf,
+        ibuf,
+        index_count: mesh.indices.len() as u32,
+    }
+}
+
 fn resolve_wire_plug(
     ep: &WireEndpoint,
     project: &Project,
@@ -746,7 +649,6 @@ fn create_texture_bind_group(
         view_formats: &[],
     });
 
-    // Upload mip 0 and generate box-filtered mipmap chain for razor-sharp anisotropic filtering
     let mut cur_w = tex.width;
     let mut cur_h = tex.height;
     let mut cur_data = tex.rgba.clone();
@@ -876,7 +778,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn test_all_declarative_glb_assets_and_examples_valid() {
+    fn test_all_procedural_boards_components_and_examples() {
         let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .and_then(|p| p.parent())
@@ -885,17 +787,16 @@ mod tests {
 
         let assets_dir = workspace_root.join("assets");
         let registry = AssetRegistry::load_or_init(&assets_dir).expect("load_or_init assets");
-        assert!(registry.boards.contains_key("esp32-devkit-v1"));
-        assert!(registry.boards.contains_key("arduino-uno"));
-        assert!(registry.components.len() >= 14);
+        assert_eq!(registry.boards.len(), 5);
+        assert_eq!(registry.components.len(), 14);
 
-        for (id, bytes) in &registry.board_models {
-            let model = CpuModel::load_glb_bytes(bytes).unwrap_or_else(|e| panic!("{id}: {e}"));
-            assert!(model.total_vertices() > 0, "board {id} has vertices");
-            assert!(model.total_indices() > 0, "board {id} has indices");
+        for id in registry.boards.keys() {
+            let mesh = models::build_board_mesh(id);
+            assert!(!mesh.vertices.is_empty(), "board {id} has vertices");
+            assert!(!mesh.indices.is_empty(), "board {id} has indices");
         }
-        for (id, bytes) in &registry.component_models {
-            let mesh = CpuMesh::load_glb_bytes(bytes).unwrap_or_else(|e| panic!("{id}: {e}"));
+        for id in registry.components.keys() {
+            let mesh = models::build_component_mesh(id, false);
             assert!(!mesh.vertices.is_empty(), "comp {id} has vertices");
             assert!(!mesh.indices.is_empty(), "comp {id} has indices");
         }

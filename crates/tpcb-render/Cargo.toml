@@ -10,7 +10,6 @@ bytemuck.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 glam.workspace = true
-gltf.workspace = true
 tpcb-core.workspace = true
 tpcb-sim.workspace = true
 tracing.workspace = true

@@ -2,7 +2,7 @@
   "id": "button",
   "name": "Tactile Button (6mm)",
   "category": "switch",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "a",

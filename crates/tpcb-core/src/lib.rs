@@ -1,7 +1,6 @@
 pub mod board;
 pub mod component;
 pub mod error;
-pub mod glb_gen;
 pub mod history;
 pub mod project;
 pub mod registry;
@@ -29,19 +28,11 @@ mod tests {
         let loaded = Project::load_from_bytes(&bytes).expect("load .tpcb bytes");
         assert_eq!(loaded.manifest.name, proj.manifest.name);
         assert_eq!(loaded.scene.board_id, "esp32-devkit-v1");
+        assert_eq!(loaded.scene.perfboard_cols, 50);
+        assert_eq!(loaded.scene.perfboard_rows, 36);
         assert_eq!(loaded.scene.components.len(), 1);
         assert_eq!(loaded.scene.wires.len(), 2);
         assert!(loaded.code.source.contains("digitalWrite"));
-    }
-
-    #[test]
-    fn test_glb_builder_magic_header() {
-        let glb = glb_gen::build_esp32_glb();
-        assert_eq!(&glb[0..4], b"glTF");
-        let version = u32::from_le_bytes(glb[4..8].try_into().unwrap());
-        let length = u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize;
-        assert_eq!(version, 2);
-        assert_eq!(length, glb.len());
     }
 
     #[test]

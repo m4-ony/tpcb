@@ -1,8 +1,8 @@
 {
   "id": "dht22",
-  "name": "DHT22 Temp/Humidity",
+  "name": "DHT22 Temp/Hum",
   "category": "sensor",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "vcc",

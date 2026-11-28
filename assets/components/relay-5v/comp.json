@@ -2,7 +2,7 @@
   "id": "relay-5v",
   "name": "Relay Module 5V",
   "category": "actuator",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "vcc",

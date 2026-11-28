@@ -2,7 +2,7 @@
   "id": "led-rgb",
   "name": "LED RGB (Common Cathode)",
   "category": "led",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "r",

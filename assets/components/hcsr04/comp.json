@@ -2,7 +2,7 @@
   "id": "hcsr04",
   "name": "HC-SR04 Ultrasonic",
   "category": "sensor",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "vcc",

@@ -1,0 +1,714 @@
+{
+  "id": "stm32-bluepill",
+  "name": "STM32F103C8 Blue Pill",
+  "vendor": "STMicroelectronics",
+  "model": "procedural",
+  "pins": [
+    {
+      "id": 100,
+      "name": "3V3",
+      "kind": "power",
+      "anchor": "3v3",
+      "functions": [
+        "3.3V_OUT"
+      ],
+      "bus": null,
+      "voltage": 3.3
+    },
+    {
+      "id": 13,
+      "name": "PC13",
+      "kind": "gpio",
+      "anchor": "pc13",
+      "functions": [
+        "GPIO",
+        "LED_BUILTIN"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 14,
+      "name": "PC14",
+      "kind": "gpio",
+      "anchor": "pc14",
+      "functions": [
+        "OSC32_IN"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 15,
+      "name": "PC15",
+      "kind": "gpio",
+      "anchor": "pc15",
+      "functions": [
+        "OSC32_OUT"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 0,
+      "name": "PA0",
+      "kind": "adc",
+      "anchor": "pa0",
+      "functions": [
+        "ADC0",
+        "TIM2_CH1"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 1,
+      "name": "PA1",
+      "kind": "adc",
+      "anchor": "pa1",
+      "functions": [
+        "ADC1",
+        "TIM2_CH2"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 2,
+      "name": "PA2",
+      "kind": "gpio",
+      "anchor": "pa2",
+      "functions": [
+        "USART2_TX",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 3,
+      "name": "PA3",
+      "kind": "gpio",
+      "anchor": "pa3",
+      "functions": [
+        "USART2_RX",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 4,
+      "name": "PA4",
+      "kind": "gpio",
+      "anchor": "pa4",
+      "functions": [
+        "SPI1_NSS"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 5,
+      "name": "PA5",
+      "kind": "gpio",
+      "anchor": "pa5",
+      "functions": [
+        "SPI1_SCK"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 6,
+      "name": "PA6",
+      "kind": "gpio",
+      "anchor": "pa6",
+      "functions": [
+        "SPI1_MISO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 7,
+      "name": "PA7",
+      "kind": "gpio",
+      "anchor": "pa7",
+      "functions": [
+        "SPI1_MOSI"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 102,
+      "name": "GND",
+      "kind": "ground",
+      "anchor": "gnd",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 103,
+      "name": "GND2",
+      "kind": "ground",
+      "anchor": "gnd2",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 101,
+      "name": "5V",
+      "kind": "power",
+      "anchor": "5v",
+      "functions": [
+        "5V_USB"
+      ],
+      "bus": null,
+      "voltage": 5.0
+    },
+    {
+      "id": 104,
+      "name": "GND3",
+      "kind": "ground",
+      "anchor": "gnd3",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 16,
+      "name": "PB12",
+      "kind": "gpio",
+      "anchor": "pb12",
+      "functions": [
+        "SPI2_NSS"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 17,
+      "name": "PB13",
+      "kind": "gpio",
+      "anchor": "pb13",
+      "functions": [
+        "SPI2_SCK"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 18,
+      "name": "PB14",
+      "kind": "gpio",
+      "anchor": "pb14",
+      "functions": [
+        "SPI2_MISO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 19,
+      "name": "PB15",
+      "kind": "gpio",
+      "anchor": "pb15",
+      "functions": [
+        "SPI2_MOSI"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 8,
+      "name": "PA8",
+      "kind": "gpio",
+      "anchor": "pa8",
+      "functions": [
+        "TIM1_CH1",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 9,
+      "name": "PA9",
+      "kind": "gpio",
+      "anchor": "pa9",
+      "functions": [
+        "USART1_TX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 10,
+      "name": "PA10",
+      "kind": "gpio",
+      "anchor": "pa10",
+      "functions": [
+        "USART1_RX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 11,
+      "name": "PA11",
+      "kind": "gpio",
+      "anchor": "pa11",
+      "functions": [
+        "USB_DM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 12,
+      "name": "PA12",
+      "kind": "gpio",
+      "anchor": "pa12",
+      "functions": [
+        "USB_DP"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 20,
+      "name": "PB6",
+      "kind": "gpio",
+      "anchor": "pb6",
+      "functions": [
+        "I2C1_SCL"
+      ],
+      "bus": "I2C0_SCL",
+      "voltage": null
+    },
+    {
+      "id": 21,
+      "name": "PB7",
+      "kind": "gpio",
+      "anchor": "pb7",
+      "functions": [
+        "I2C1_SDA"
+      ],
+      "bus": "I2C0_SDA",
+      "voltage": null
+    },
+    {
+      "id": 22,
+      "name": "PB8",
+      "kind": "gpio",
+      "anchor": "pb8",
+      "functions": [
+        "CAN_RX",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 23,
+      "name": "PB9",
+      "kind": "gpio",
+      "anchor": "pb9",
+      "functions": [
+        "CAN_TX",
+        "PWM"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 105,
+      "name": "3V3_R",
+      "kind": "power",
+      "anchor": "3v3_r",
+      "functions": [
+        "3.3V_OUT"
+      ],
+      "bus": null,
+      "voltage": 3.3
+    }
+  ],
+  "buses": [],
+  "power": {
+    "logic_v": 3.3,
+    "vin": 5.0,
+    "max_ma": 300
+  },
+  "anchors": {
+    "3v3": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "3v3_r": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "5v": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd2": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd3": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.01778
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa0": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa1": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa10": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa11": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa12": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa2": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa3": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa4": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa5": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa6": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa7": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa8": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pa9": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.00254
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb12": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb13": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb14": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb15": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb6": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb7": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb8": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pb9": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pc13": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.015240001
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pc14": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "pc15": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

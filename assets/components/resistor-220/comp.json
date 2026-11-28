@@ -2,7 +2,7 @@
   "id": "resistor-220",
   "name": "Resistor 220 Ohm",
   "category": "passive",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "p1",

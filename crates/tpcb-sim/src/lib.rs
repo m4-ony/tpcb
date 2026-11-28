@@ -453,9 +453,27 @@ impl SimEngine {
             adj.entry(w.from.clone()).or_default().push(w.to.clone());
             adj.entry(w.to.clone()).or_default().push(w.from.clone());
         }
-        // Bridge across resistors and pressed buttons
+        // Bridge across resistors, pressed buttons, and interactive perfboard holes where leads sit
         for comp in &project.scene.components {
             if let Some(def) = registry.component(&comp.comp_id) {
+                // Electrically connect each through-hole component lead to its underlying 2.54mm perfboard hole
+                for pin in &def.pins {
+                    if let Some(anchor) = def.pin_anchor(pin)
+                        && anchor.pos[1] < 0.0015
+                    {
+                        let wp = comp.world_pin_pos(anchor.position());
+                        let hx = (wp.x / 0.00254).round() as i32;
+                        let hz = (wp.z / 0.00254).round() as i32;
+                        let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                        let pin_ep = WireEndpoint::ComponentPin {
+                            instance_id: comp.instance_id,
+                            pin_id: pin.id.clone(),
+                        };
+                        adj.entry(pin_ep.clone()).or_default().push(hole_ep.clone());
+                        adj.entry(hole_ep).or_default().push(pin_ep);
+                    }
+                }
+
                 let bridge = def.sim.kind == SimType::Resistor
                     || (def.sim.kind == SimType::Button && comp.pressed);
                 if bridge && def.pins.len() >= 2 {

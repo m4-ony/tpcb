@@ -2,7 +2,7 @@
   "id": "led-red",
   "name": "LED Red (5mm)",
   "category": "led",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "anode",

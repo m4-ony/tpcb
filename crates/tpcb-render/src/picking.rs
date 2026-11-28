@@ -28,16 +28,27 @@ impl Aabb3D {
 }
 
 pub fn board_hitbox(board_id: &str) -> Aabb3D {
-    if board_id == "arduino-uno" {
-        Aabb3D {
+    match board_id {
+        "arduino-uno" => Aabb3D {
             min: Vec3::new(-0.0275, 0.0, -0.0365),
             max: Vec3::new(0.0275, 0.0135, 0.0355),
-        }
-    } else {
-        Aabb3D {
+        },
+        "arduino-nano" => Aabb3D {
+            min: Vec3::new(-0.0102, 0.0, -0.0235),
+            max: Vec3::new(0.0102, 0.0085, 0.0255),
+        },
+        "rp2040-pico" => Aabb3D {
+            min: Vec3::new(-0.0115, 0.0, -0.0265),
+            max: Vec3::new(0.0115, 0.0085, 0.0270),
+        },
+        "stm32-bluepill" => Aabb3D {
+            min: Vec3::new(-0.0124, 0.0, -0.0275),
+            max: Vec3::new(0.0124, 0.0085, 0.0280),
+        },
+        _ => Aabb3D {
             min: Vec3::new(-0.0155, 0.0, -0.0270),
             max: Vec3::new(0.0155, 0.0085, 0.0275),
-        }
+        },
     }
 }
 
@@ -238,18 +249,18 @@ pub fn ray_plane_y(orig: Vec3, dir: Vec3, plane_y: f32) -> Option<Vec3> {
     }
 }
 
-use crate::mesh::{PERFBOARD_HALF_X, PERFBOARD_HALF_Z, PERFBOARD_PITCH};
+use crate::mesh::PERFBOARD_PITCH;
 
-pub fn snap_perfboard_hole_coords(p: Vec3) -> (i32, i32) {
-    let max_x = ((PERFBOARD_HALF_X / PERFBOARD_PITCH).floor() as i32) - 1;
-    let max_z = ((PERFBOARD_HALF_Z / PERFBOARD_PITCH).floor() as i32) - 1;
+pub fn snap_perfboard_hole_coords(p: Vec3, cols: u32, rows: u32) -> (i32, i32) {
+    let max_x = ((cols.clamp(20, 100) / 2) as i32) - 1;
+    let max_z = ((rows.clamp(16, 80) / 2) as i32) - 1;
     let hx = (p.x / PERFBOARD_PITCH).round().clamp(-max_x as f32, max_x as f32) as i32;
     let hz = (p.z / PERFBOARD_PITCH).round().clamp(-max_z as f32, max_z as f32) as i32;
     (hx, hz)
 }
 
-pub fn snap_perfboard_hole(p: Vec3) -> [f32; 3] {
-    let (hx, hz) = snap_perfboard_hole_coords(p);
+pub fn snap_perfboard_hole(p: Vec3, cols: u32, rows: u32) -> [f32; 3] {
+    let (hx, hz) = snap_perfboard_hole_coords(p, cols, rows);
     [hx as f32 * PERFBOARD_PITCH, 0.0, hz as f32 * PERFBOARD_PITCH]
 }
 

@@ -2,7 +2,7 @@
   "id": "buzzer-piezo",
   "name": "Piezo Buzzer (5V)",
   "category": "actuator",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "anode",

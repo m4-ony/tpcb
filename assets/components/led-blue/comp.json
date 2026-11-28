@@ -2,7 +2,7 @@
   "id": "led-blue",
   "name": "LED Blue (5mm)",
   "category": "led",
-  "model": "model.glb",
+  "model": "procedural",
   "pins": [
     {
       "id": "anode",
