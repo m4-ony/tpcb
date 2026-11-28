@@ -424,8 +424,8 @@ impl eframe::App for TpcbApp {
                     ui.separator();
                     ui.strong("Tastenkürzel (Blender-Style):");
                     ui.monospace("Space        Simulation Start / Pause");
-                    ui.monospace("RMB / MMB    3D-Kamera Orbit");
-                    ui.monospace("Shift + RMB  3D-Kamera Pan");
+                    ui.monospace("RMB          3D-Kamera Orbit");
+                    ui.monospace("MMB          3D-Kamera Pan (Mausrad klicken)");
                     ui.monospace("Mausrad      Zoom");
                     ui.monospace("F            Fokus auf Auswahl / Board");
                     ui.monospace("G            Ausgewähltes Bauteil bewegen");

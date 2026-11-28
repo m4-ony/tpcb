@@ -545,16 +545,12 @@ impl TpcbTabViewer<'_> {
             }
         }
 
-        let shift_held = ui.input(|i| i.modifiers.shift);
-        if response.dragged_by(PointerButton::Secondary)
-            || response.dragged_by(PointerButton::Middle)
-        {
+        if response.dragged_by(PointerButton::Middle) {
             let delta = response.drag_delta();
-            if shift_held {
-                self.ws.camera.pan(delta.x, delta.y);
-            } else {
-                self.ws.camera.orbit(delta.x, delta.y);
-            }
+            self.ws.camera.pan(delta.x, delta.y);
+        } else if response.dragged_by(PointerButton::Secondary) {
+            let delta = response.drag_delta();
+            self.ws.camera.orbit(delta.x, delta.y);
         }
 
         // Compute 3D cursor ray & picking
@@ -766,7 +762,7 @@ impl TpcbTabViewer<'_> {
         painter.text(
             rect.left_bottom() + Vec2::new(10.0, -8.0),
             Align2::LEFT_BOTTOM,
-            "RMB: Orbit | Shift+RMB: Pan | Scroll: Zoom | LMB Pin→Pin: Kabel | G: Move | R: Rotate | Space: Play",
+            "RMB: Orbit | MMB: Pan | Scroll: Zoom | LMB Pin→Pin: Kabel | G: Move | R: Rotate | Space: Play",
             FontId::proportional(11.0),
             Color32::from_rgba_unmultiplied(185, 192, 205, 185),
         );

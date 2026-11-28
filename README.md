@@ -49,8 +49,8 @@ cargo run -p tpcb-app --release
 | Key | Action |
 |---|---|
 | `Space` | Play / Pause simulation |
-| `RMB / MMB` | Orbit 3D camera |
-| `Shift + RMB` | Pan 3D camera |
+| `RMB` | Orbit 3D camera |
+| `MMB` | Pan 3D camera |
 | `Scroll` | Zoom |
 | `LMB Pin -> Pin` | Connect 3D spline wire |
 | `F` | Focus camera on selection or board |
