@@ -303,7 +303,8 @@ fn append_dual_male_headers(m: &mut CpuMesh, pcb_top: f32, header_x: f32, count:
             let z = ((i as i32) - half) as f32 * 0.00254;
             append_cylinder_y(m, Vec3::new(hx, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
             m.append_box(Vec3::new(hx, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
-            m.append_box(Vec3::new(hx, pcb_top + 0.0028, z), Vec3::new(0.00032, 0.0021, 0.00032), gold, 0.94, 0.18, 0.0);
+            // Header pin runs from below the perfboard (y = -2.2mm) up to the top mating post
+            m.append_box(Vec3::new(hx, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
         }
     }
 }
@@ -501,17 +502,13 @@ fn build_stm32_bluepill() -> CpuMesh {
 fn build_led(dome_color: [f32; 4]) -> CpuMesh {
     let mut m = CpuMesh::default();
     let lead = [0.84, 0.86, 0.90, 1.0];
-    // Square 0.5mm tinned leads + internal leadframe anvil & post inside translucent dome!
-    m.append_box(Vec3::new(0.0, 0.0024, 0.0), Vec3::new(0.00024, 0.0038, 0.00024), lead, 0.92, 0.18, 0.0);
-    m.append_box(Vec3::new(0.00254, 0.0028, 0.0), Vec3::new(0.00024, 0.0042, 0.00024), lead, 0.92, 0.18, 0.0);
-    // Internal cathode reflector anvil cup at y = 7.2mm
-    append_cylinder_y(&mut m, Vec3::new(0.0021, 0.0072, 0.0), 0.00085, 0.0007, 14, lead, 0.95, 0.15);
+    // Square 0.5mm tinned through-hole leads poking through the 1.6mm perfboard down to y = -2.4mm
+    m.append_box(Vec3::new(0.0, 0.0014, 0.0), Vec3::new(0.00024, 0.0038, 0.00024), lead, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new(0.00254, 0.0014, 0.0), Vec3::new(0.00024, 0.0038, 0.00024), lead, 0.92, 0.18, 0.0);
     let cx = 0.00127;
-    let mut trans = dome_color;
-    trans[3] = 0.86;
     append_cylinder_y(&mut m, Vec3::new(cx, 0.0052, 0.0), 0.00285, 0.0009, 28, dome_color, 0.05, 0.18);
-    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00248, 0.0048, 28, trans, 0.05, 0.14);
-    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00248, 12, 28, trans, 0.05, 0.12);
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00248, 0.0048, 28, dome_color, 0.05, 0.14);
+    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00248, 12, 28, dome_color, 0.05, 0.12);
     m
 }
 
@@ -519,7 +516,7 @@ fn build_rgb_led() -> CpuMesh {
     let mut m = CpuMesh::default();
     let lead = [0.84, 0.86, 0.90, 1.0];
     for x in [-0.00254, 0.0, 0.00254, 0.00508] {
-        m.append_box(Vec3::new(x, 0.0017, 0.0), Vec3::new(0.00024, 0.0031, 0.00024), lead, 0.92, 0.18, 0.0);
+        m.append_box(Vec3::new(x, 0.0014, 0.0), Vec3::new(0.00024, 0.0038, 0.00024), lead, 0.92, 0.18, 0.0);
     }
     let cx = 0.00127;
     let frosted = [0.90, 0.93, 0.97, 1.0];
@@ -543,8 +540,8 @@ fn build_button(pressed: bool) -> CpuMesh {
     let plunger_y = if pressed { 0.0047 } else { 0.0055 };
     let cap_col = if pressed { [0.22, 0.84, 0.42, 1.0] } else { [0.86, 0.20, 0.18, 1.0] };
     append_cylinder_y(&mut m, Vec3::new(cx, plunger_y, 0.0), 0.00175, 0.0022, 20, cap_col, 0.08, 0.35);
-    m.append_box(Vec3::new(0.0, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
-    m.append_box(Vec3::new(0.00508, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.0, -0.0002, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.00508, -0.0002, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), metal, 0.92, 0.2, 0.0);
     m
 }
 
@@ -553,8 +550,8 @@ fn build_resistor() -> CpuMesh {
     let lead = [0.84, 0.86, 0.90, 1.0];
     let ceramic = [0.85, 0.74, 0.54, 1.0];
     append_cylinder_x(&mut m, Vec3::new(0.0, 0.0026, 0.0), 0.00028, 0.0102, 12, lead, 0.92, 0.18);
-    append_cylinder_y(&mut m, Vec3::new(-0.00508, 0.0007, 0.0), 0.00028, 0.0038, 12, lead, 0.92, 0.18);
-    append_cylinder_y(&mut m, Vec3::new( 0.00508, 0.0007, 0.0), 0.00028, 0.0038, 12, lead, 0.92, 0.18);
+    append_cylinder_y(&mut m, Vec3::new(-0.00508, 0.0001, 0.0), 0.00028, 0.0050, 12, lead, 0.92, 0.18);
+    append_cylinder_y(&mut m, Vec3::new( 0.00508, 0.0001, 0.0), 0.00028, 0.0050, 12, lead, 0.92, 0.18);
     append_cylinder_x(&mut m, Vec3::new(0.0, 0.0026, 0.0), 0.00105, 0.0046, 20, ceramic, 0.05, 0.55);
     append_cylinder_x(&mut m, Vec3::new(-0.0024, 0.0026, 0.0), 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
     append_cylinder_x(&mut m, Vec3::new( 0.0024, 0.0026, 0.0), 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
@@ -622,7 +619,7 @@ fn build_potentiometer() -> CpuMesh {
     }
     m.append_box(Vec3::new(0.0, 0.0209, 0.0014), Vec3::new(0.00038, 0.00018, 0.0011), [0.95, 0.95, 0.95, 1.0], 0.0, 0.5, 0.0);
     for x in [-0.00254, 0.0, 0.00254] {
-        m.append_box(Vec3::new(x, 0.0005, 0.00508), Vec3::new(0.00032, 0.0018, 0.00032), metal, 0.92, 0.2, 0.0);
+        m.append_box(Vec3::new(x, -0.0002, 0.00508), Vec3::new(0.00032, 0.0025, 0.00032), metal, 0.92, 0.2, 0.0);
     }
     m
 }
@@ -633,8 +630,8 @@ fn build_buzzer() -> CpuMesh {
     let cx = 0.00254;
     append_cylinder_y(&mut m, Vec3::new(cx, 0.0048, 0.0), 0.0060, 0.0092, 28, [0.07, 0.07, 0.08, 1.0], 0.08, 0.42);
     append_cylinder_y(&mut m, Vec3::new(cx, 0.00945, 0.0), 0.0018, 0.0002, 18, [0.76, 0.64, 0.22, 1.0], 0.88, 0.25);
-    m.append_box(Vec3::new(0.0, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
-    m.append_box(Vec3::new(0.00508, 0.0003, 0.0), Vec3::new(0.00032, 0.0016, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.0, -0.0003, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), metal, 0.92, 0.2, 0.0);
+    m.append_box(Vec3::new(0.00508, -0.0003, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), metal, 0.92, 0.2, 0.0);
     m
 }
 
@@ -648,7 +645,7 @@ fn build_dht22() -> CpuMesh {
         m.append_box(Vec3::new(0.0, y, 0.00385), Vec3::new(0.0056, 0.0005, 0.00012), [0.16, 0.18, 0.20, 1.0], 0.0, 0.8, 0.0);
     }
     for x in [-0.00254, 0.0, 0.00254] {
-        m.append_box(Vec3::new(x, 0.0008, 0.0), Vec3::new(0.00030, 0.0022, 0.00030), metal, 0.92, 0.2, 0.0);
+        m.append_box(Vec3::new(x, -0.0001, 0.0), Vec3::new(0.00030, 0.0028, 0.00030), metal, 0.92, 0.2, 0.0);
     }
     m
 }
@@ -665,7 +662,7 @@ fn build_hcsr04() -> CpuMesh {
         append_cylinder_z(&mut m, Vec3::new(cx + sx, 0.0110, 0.0119), 0.0064, 0.0003, 24, [0.14, 0.15, 0.18, 1.0], 0.4, 0.5);
     }
     for x in [-0.00254, 0.0, 0.00254, 0.00508] {
-        m.append_box(Vec3::new(x, 0.0008, 0.0), Vec3::new(0.00032, 0.0022, 0.00032), [0.88, 0.72, 0.24, 1.0], 0.92, 0.2, 0.0);
+        m.append_box(Vec3::new(x, -0.0001, 0.0), Vec3::new(0.00032, 0.0028, 0.00032), [0.88, 0.72, 0.24, 1.0], 0.92, 0.2, 0.0);
     }
     m
 }

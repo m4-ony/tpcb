@@ -147,18 +147,31 @@ pub fn component_hitbox(comp_id: &str, pos: [f32; 3], rot_deg: f32) -> Aabb3D {
     }
 }
 
-use crate::mesh::{PERFBOARD_PITCH, compute_wire_spline, wire_hitboxes, wire_housing_aabb};
+use crate::mesh::{
+    PERFBOARD_BOTTOM_Y, PERFBOARD_PITCH, PERFBOARD_TOP_Y, compute_wire_spline, wire_hitboxes,
+    wire_housing_aabb,
+};
 
-/// Resolves a wire endpoint to `(pad_pos, plug_pos)`. For through-hole component leads sitting on
-/// the perfboard, automatically picks a nearby perfboard hole (defaulting to the anchor's outward
-/// normal direction) that does not collide with `obstacles`.
+/// Resolves a wire endpoint to `(pad_pos, plug_pos)`.
+/// Jumper wires plug directly into the chosen endpoint (no automatic grey solder bridges are
+/// generated — users draw solder traces themselves on the perfboard).
 pub fn resolve_wire_plug(
     ep: &WireEndpoint,
     project: &Project,
     registry: &AssetRegistry,
-    obstacles: &[Aabb3D],
+    _obstacles: &[Aabb3D],
 ) -> Option<(Vec3, Vec3)> {
     let pad = project.scene.endpoint_world_pos(ep, registry)?;
+    Some((pad, pad))
+}
+
+/// Checks whether a component pin is a board-level through-hole lead (which sits inside a
+/// perfboard hole underneath the component body, rather than an elevated header pin like OLED/Servo/Relay).
+pub fn is_through_hole_component_pin(
+    ep: &WireEndpoint,
+    project: &Project,
+    registry: &AssetRegistry,
+) -> bool {
     if let WireEndpoint::ComponentPin {
         instance_id,
         pin_id,
@@ -171,51 +184,33 @@ pub fn resolve_wire_plug(
         && let Some(def) = registry.component(&inst.comp_id)
         && let Some(pin) = def.find_pin(pin_id)
         && let Some(anchor) = def.pin_anchor(pin)
-        && anchor.pos[1] < 0.0015
     {
-        let rot = Quat::from_rotation_y(inst.rotation_deg.to_radians());
-        let mut out_dir = rot * anchor.normal_vec();
-        out_dir.y = 0.0;
-        let out_dir = if out_dir.length_squared() > 0.01 {
-            out_dir.normalize()
-        } else {
-            Vec3::Z
-        };
-        let perp = Vec3::new(-out_dir.z, 0.0, out_dir.x);
-
-        // Try closest non-colliding adjacent perfboard holes around the lead (1 or 2 pitches out)
-        let candidate_dirs = [
-            out_dir,
-            out_dir * 2.0,
-            -out_dir,
-            -out_dir * 2.0,
-            perp,
-            -perp,
-            out_dir + perp,
-            out_dir - perp,
-            -out_dir + perp,
-            -out_dir - perp,
-        ];
-        for step in candidate_dirs {
-            let plug = Vec3::new(
-                pad.x + step.x * PERFBOARD_PITCH,
-                0.0002,
-                pad.z + step.z * PERFBOARD_PITCH,
-            );
-            let housing = wire_housing_aabb(plug);
-            if !obstacles.iter().any(|o| housing.intersects(o)) {
-                return Some((pad, plug));
-            }
-        }
-        // Fallback: 2 pitches along outward normal so it clears the component body
-        let plug = Vec3::new(
-            pad.x + out_dir.x * (PERFBOARD_PITCH * 2.0),
-            0.0002,
-            pad.z + out_dir.z * (PERFBOARD_PITCH * 2.0),
-        );
-        return Some((pad, plug));
+        return anchor.pos[1] < 0.0015;
     }
-    Some((pad, pad))
+    false
+}
+
+/// Converts a `SolderTrace` to its world-space AABB hitbox for picking.
+pub fn solder_trace_hitbox(trace: &tpcb_core::SolderTrace) -> Aabb3D {
+    let y = if trace.bottom_side {
+        PERFBOARD_BOTTOM_Y - 0.00022
+    } else {
+        PERFBOARD_TOP_Y + 0.00022
+    };
+    let a = Vec3::new(
+        trace.from_hx as f32 * PERFBOARD_PITCH,
+        y,
+        trace.from_hz as f32 * PERFBOARD_PITCH,
+    );
+    let b = Vec3::new(
+        trace.to_hx as f32 * PERFBOARD_PITCH,
+        y,
+        trace.to_hz as f32 * PERFBOARD_PITCH,
+    );
+    Aabb3D {
+        min: a.min(b) - Vec3::new(0.00085, 0.00035, 0.00085),
+        max: a.max(b) + Vec3::new(0.00085, 0.00035, 0.00085),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -296,8 +291,20 @@ pub fn can_place_wire_endpoint(
             let housing = wire_housing_aabb(plug);
             !obstacles.iter().any(|o| housing.intersects(o))
         }
-        // Component pins and board pins have dedicated pin anchors (with automatic offset for THT)
-        WireEndpoint::BoardPin { .. } | WireEndpoint::ComponentPin { .. } => true,
+        WireEndpoint::ComponentPin { .. } => {
+            if is_through_hole_component_pin(ep, project, registry) {
+                // Through-hole leads sit under the component body; connect them with a manual solder trace to a free hole
+                false
+            } else {
+                let housing = wire_housing_aabb(plug);
+                // Allow plugging onto elevated header pins unless another wire housing already occupies that pin
+                let (routed, _) = route_scene_wires(project, registry, None);
+                !routed
+                    .iter()
+                    .any(|rw| rw.hitboxes.iter().take(2).any(|h| housing.intersects(h)))
+            }
+        }
+        WireEndpoint::BoardPin { .. } => true,
     }
 }
 
@@ -358,6 +365,10 @@ pub enum PickTarget {
         wire_id: u64,
         world_pos: Vec3,
     },
+    SolderTrace {
+        trace_id: u64,
+        world_pos: Vec3,
+    },
 }
 
 impl PickTarget {
@@ -372,7 +383,7 @@ impl PickTarget {
                 instance_id: *instance_id,
                 pin_id: pin_id.clone(),
             }),
-            Self::ComponentBody { .. } | Self::Wire { .. } => None,
+            Self::ComponentBody { .. } | Self::Wire { .. } | Self::SolderTrace { .. } => None,
         }
     }
 }
@@ -536,6 +547,22 @@ pub fn pick_scene(
                     },
                 ));
             }
+        }
+    }
+
+    // 5. Check Manual Solder Traces
+    for trace in &project.scene.traces {
+        let hb = solder_trace_hitbox(trace);
+        if let Some(t) = ray_aabb_hit(orig, dir, hb.min, hb.max)
+            && best_body.as_ref().is_none_or(|(best_t, _)| t < *best_t)
+        {
+            best_body = Some((
+                t,
+                PickTarget::SolderTrace {
+                    trace_id: trace.id,
+                    world_pos: (hb.min + hb.max) * 0.5,
+                },
+            ));
         }
     }
 

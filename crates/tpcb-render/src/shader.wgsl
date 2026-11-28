@@ -47,6 +47,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let v = normalize(u_cam.eye_pos.xyz - in.world_pos);
 
     let tex_sample = textureSample(t_albedo, s_albedo, in.uv);
+    if tex_sample.a < 0.5 {
+        discard;
+    }
     let base_rgb = in.color.rgb * tex_sample.rgb;
     let alpha = in.color.a * tex_sample.a;
 

@@ -11,7 +11,7 @@ pub use error::{Result, TpcbError};
 pub use history::UndoStack;
 pub use project::{
     CodeFile, CodeLanguage, DEFAULT_BLINK_CODE, PinAnalysis, PinUsageStatus, PlacedComponent,
-    Project, ProjectManifest, SceneState, Wire, WireEndpoint, analyze_pins,
+    Project, ProjectManifest, SceneState, SolderTrace, Wire, WireEndpoint, analyze_pins,
 };
 pub use registry::{AssetRegistry, ensure_default_assets};
 

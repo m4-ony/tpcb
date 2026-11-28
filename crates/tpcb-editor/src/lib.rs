@@ -1,3 +1,5 @@
+pub mod transpile;
+
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontFamily, FontId, ScrollArea, TextEdit, Ui};
 use tree_sitter::{Node, Parser};
@@ -5,10 +7,14 @@ use tree_sitter::{Node, Parser};
 use tpcb_core::{BoardDef, CodeFile, CodeLanguage};
 use tpcb_sim::SerialEntry;
 
+pub use transpile::convert_code;
+
 pub struct EditorAction {
     pub toggle_run: bool,
     pub step_once: bool,
     pub reset_sim: bool,
+    pub toggle_popout: bool,
+    pub language_changed: bool,
 }
 
 pub struct CodeEditorState {
@@ -32,11 +38,14 @@ impl CodeEditorState {
         code: &mut CodeFile,
         board: Option<&BoardDef>,
         sim_running: bool,
+        is_popout: bool,
     ) -> EditorAction {
         let mut action = EditorAction {
             toggle_run: false,
             step_once: false,
             reset_sim: false,
+            toggle_popout: false,
+            language_changed: false,
         };
 
         // Editor Top Bar
@@ -65,7 +74,13 @@ impl CodeEditorState {
 
             ui.separator();
 
-            egui::ComboBox::from_id_salt("editor_lang_combo")
+            let combo_id = if is_popout {
+                "editor_lang_combo_popout"
+            } else {
+                "editor_lang_combo"
+            };
+            let prev_lang = code.language;
+            egui::ComboBox::from_id_salt(combo_id)
                 .selected_text(code.language.display_name())
                 .show_ui(ui, |ui| {
                     for lang in [
@@ -78,9 +93,8 @@ impl CodeEditorState {
                             .changed()
                         {
                             code.filename = lang.default_filename().to_string();
-                            if lang == CodeLanguage::MicroPython && code.source.contains("void loop()") {
-                                code.source = MICROPYTHON_BLINK_TEMPLATE.to_string();
-                            }
+                            code.source = convert_code(&code.source, prev_lang, lang);
+                            action.language_changed = true;
                         }
                     }
                 });
@@ -92,11 +106,17 @@ impl CodeEditorState {
                         for pin in &b.pins {
                             let label = format!("{} (ID {})", pin.name, pin.id);
                             if ui.button(label).clicked() {
-                                code.source.push_str(&format!("\n// {}\n", pin.name));
-                                code.source.push_str(&format!(
-                                    "digitalWrite({}, HIGH);\n",
-                                    pin.id
-                                ));
+                                match code.language {
+                                    CodeLanguage::ArduinoCpp => {
+                                        code.source.push_str(&format!("\n// {}\ndigitalWrite({}, HIGH);\n", pin.name, pin.id));
+                                    }
+                                    CodeLanguage::MicroPython => {
+                                        code.source.push_str(&format!("\n# {}\ndigital_write({}, 1)\n", pin.name, pin.id));
+                                    }
+                                    CodeLanguage::Rust => {
+                                        code.source.push_str(&format!("\n// {}\ndigital_write({}, HIGH);\n", pin.name, pin.id));
+                                    }
+                                }
                                 ui.close();
                             }
                         }
@@ -118,15 +138,31 @@ impl CodeEditorState {
                     }
                 }
             }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (btn_lbl, tip) = if is_popout {
+                    ("Dock", "Return code editor to main dock")
+                } else {
+                    ("Pop Out", "Open code editor in a separate window")
+                };
+                if ui.button(btn_lbl).on_hover_text(tip).clicked() {
+                    action.toggle_popout = true;
+                }
+            });
         });
 
         ui.separator();
 
         let lang = code.language;
         let line_count = code.source.lines().count().max(1);
+        let scroll_id = if is_popout {
+            "code_editor_scroll_popout"
+        } else {
+            "code_editor_scroll"
+        };
 
         ScrollArea::vertical()
-            .id_salt("code_editor_scroll")
+            .id_salt(scroll_id)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -220,22 +256,6 @@ impl CodeEditorState {
             });
     }
 }
-
-const MICROPYTHON_BLINK_TEMPLATE: &str = r#"# T-PCB MicroPython Blink Demo
-from machine import Pin
-import time
-
-led = Pin(2, Pin.OUT)
-print("MicroPython Simulation gestartet!")
-
-while True:
-    led.value(1)
-    print("GPIO2 -> HIGH")
-    sleep_ms(500)
-    led.value(0)
-    print("GPIO2 -> LOW")
-    sleep_ms(500)
-"#;
 
 fn suggest_completions(source: &str, board: Option<&BoardDef>) -> Vec<String> {
     let last_word = source

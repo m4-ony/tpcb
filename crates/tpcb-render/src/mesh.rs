@@ -4,6 +4,9 @@ use glam::{Mat4, Vec3};
 use crate::picking::Aabb3D;
 
 pub const PERFBOARD_PITCH: f32 = 0.00254; // 2.54 mm standard perfboard pitch
+pub const PERFBOARD_THICKNESS: f32 = 0.0016; // 1.6 mm FR4 board thickness
+pub const PERFBOARD_TOP_Y: f32 = -0.00002;
+pub const PERFBOARD_BOTTOM_Y: f32 = -0.00162;
 pub const WIRE_HOUSING_H: f32 = 0.0068;
 pub const WIRE_HOUSING_Y_OFFSET: f32 = 0.0009;
 pub const WIRE_HOUSING_HALF_XZ: f32 = 0.00105;
@@ -117,7 +120,8 @@ impl CpuMesh {
         }
     }
 
-    /// Builds the UV-tiled top perfboard surface for custom `cols x rows` dimensions at 2.54mm pitch.
+    /// Builds the UV-tiled top and bottom perfboard surfaces (plus plated through-hole barrels)
+    /// for custom `cols x rows` dimensions at 2.54mm pitch.
     /// UVs are shifted by `+0.5` when `cols`/`rows` is even so every perfboard hole center lands
     /// on an exact integer multiple of `PERFBOARD_PITCH` `(hx * 2.54mm, hz * 2.54mm)`.
     pub fn build_perfboard_top_surface(cols: u32, rows: u32) -> Self {
@@ -128,17 +132,19 @@ impl CpuMesh {
         let r = ri as f32;
         let hx = c * 0.5 * PERFBOARD_PITCH;
         let hz = r * 0.5 * PERFBOARD_PITCH;
-        let y = -0.00002;
+        let y_top = PERFBOARD_TOP_Y;
+        let y_bot = PERFBOARD_BOTTOM_Y;
         let u_off = if ci.is_multiple_of(2) { 0.5 } else { 0.0 };
         let v_off = if ri.is_multiple_of(2) { 0.5 } else { 0.0 };
 
-        let verts = [
-            ([-hx, y,  hz], [u_off,     r + v_off]),
-            ([ hx, y,  hz], [c + u_off, r + v_off]),
-            ([ hx, y, -hz], [c + u_off, v_off]),
-            ([-hx, y, -hz], [u_off,     v_off]),
+        // Top face (+Y normal, CCW from above)
+        let top_verts = [
+            ([-hx, y_top,  hz], [u_off,     r + v_off]),
+            ([ hx, y_top,  hz], [c + u_off, r + v_off]),
+            ([ hx, y_top, -hz], [c + u_off, v_off]),
+            ([-hx, y_top, -hz], [u_off,     v_off]),
         ];
-        for (pos, uv) in verts {
+        for (pos, uv) in top_verts {
             m.vertices.push(Vertex3D {
                 pos,
                 normal: [0.0, 1.0, 0.0],
@@ -148,44 +154,157 @@ impl CpuMesh {
             });
         }
         m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+
+        // Bottom face (-Y normal, CCW from below) — uses the same perforated texture so you can look through the holes!
+        let bot_base = m.vertices.len() as u32;
+        let bot_verts = [
+            ([-hx, y_bot, -hz], [u_off,     v_off]),
+            ([ hx, y_bot, -hz], [c + u_off, v_off]),
+            ([ hx, y_bot,  hz], [c + u_off, r + v_off]),
+            ([-hx, y_bot,  hz], [u_off,     r + v_off]),
+        ];
+        for (pos, uv) in bot_verts {
+            m.vertices.push(Vertex3D {
+                pos,
+                normal: [0.0, -1.0, 0.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+                pbr: [0.08, 0.68, 0.0, 1.0],
+                uv,
+            });
+        }
+        m.indices.extend_from_slice(&[
+            bot_base,
+            bot_base + 1,
+            bot_base + 2,
+            bot_base,
+            bot_base + 2,
+            bot_base + 3,
+        ]);
+
+        // Inner plated through-hole copper/silver barrels for every perfboard hole so the 1.6mm board has realistic hollow drill walls.
+        // We sample uv=(0.5, 0.85) where alpha=1.0 (opaque solid region of the perfboard texture).
+        let hole_r = 0.34 * (PERFBOARD_PITCH * 0.5); // matches alpha cutout radius r = 0.34 in texture
+        let segs = 10usize;
+        let barrel_col = [0.76, 0.78, 0.82, 1.0];
+        let barrel_pbr = [0.88, 0.24, 0.0, 0.0];
+        let barrel_uv = [0.5, 0.92];
+        let max_x = ((ci / 2) as i32) - 1;
+        let max_z = ((ri / 2) as i32) - 1;
+        for iz in -max_z..=max_z {
+            let cz = iz as f32 * PERFBOARD_PITCH;
+            for ix in -max_x..=max_x {
+                let cx = ix as f32 * PERFBOARD_PITCH;
+                let base = m.vertices.len() as u32;
+                for s in 0..segs {
+                    let a = (s as f32 / segs as f32) * std::f32::consts::TAU;
+                    let (ca, sa) = (a.cos(), a.sin());
+                    let px = cx + hole_r * ca;
+                    let pz = cz + hole_r * sa;
+                    // Inward-pointing normal so the interior wall of the hole is visible from outside/above/below
+                    let n = [-ca, 0.0, -sa];
+                    m.vertices.push(Vertex3D {
+                        pos: [px, y_bot, pz],
+                        normal: n,
+                        color: barrel_col,
+                        pbr: barrel_pbr,
+                        uv: barrel_uv,
+                    });
+                    m.vertices.push(Vertex3D {
+                        pos: [px, y_top, pz],
+                        normal: n,
+                        color: barrel_col,
+                        pbr: barrel_pbr,
+                        uv: barrel_uv,
+                    });
+                }
+                for s in 0..segs as u32 {
+                    let next = (s + 1) % segs as u32;
+                    let b0 = base + s * 2;
+                    let t0 = b0 + 1;
+                    let b1 = base + next * 2;
+                    let t1 = b1 + 1;
+                    // CCW from inside the hole (inward normal)
+                    m.indices.extend_from_slice(&[b0, b1, t1, b0, t1, t0]);
+                }
+            }
+        }
+
         m
     }
 
-    /// Builds the 1.6mm FR4 perfboard slab edges, silkscreen border, 4 silver corner holes, and hovered hole ring.
-    pub fn append_perfboard_frame(&mut self, cols: u32, rows: u32, hovered_hole: Option<Vec3>) {
+    /// Builds the 1.6mm FR4 perfboard perimeter rim (leaving the perforated center open so holes are see-through),
+    /// silkscreen borders on top & bottom, 4 corner mounting holes, and hovered hole ring.
+    pub fn append_perfboard_frame(&mut self, cols: u32, rows: u32, hovered_hole: Option<Vec3>, view_from_below: bool) {
         let hx = (cols.clamp(20, 100) as f32) * 0.5 * PERFBOARD_PITCH;
         let hz = (rows.clamp(16, 80) as f32) * 0.5 * PERFBOARD_PITCH;
+        let rim = 0.004_f32;
+        let mid_y = (PERFBOARD_TOP_Y + PERFBOARD_BOTTOM_Y) * 0.5;
+        let half_h = PERFBOARD_THICKNESS * 0.5;
+        let fr4_col = [0.06, 0.065, 0.072, 1.0];
 
+        // 4 solid perimeter strips around the perforated area (never covering the hole grid!)
         self.append_box(
-            Vec3::new(0.0, -0.00084, 0.0),
-            Vec3::new(hx + 0.004, 0.00080, hz + 0.004),
-            [0.06, 0.065, 0.072, 1.0],
+            Vec3::new(0.0, mid_y, -hz - rim * 0.5),
+            Vec3::new(hx + rim, half_h, rim * 0.5),
+            fr4_col,
+            0.08,
+            0.75,
+            0.0,
+        );
+        self.append_box(
+            Vec3::new(0.0, mid_y, hz + rim * 0.5),
+            Vec3::new(hx + rim, half_h, rim * 0.5),
+            fr4_col,
+            0.08,
+            0.75,
+            0.0,
+        );
+        self.append_box(
+            Vec3::new(-hx - rim * 0.5, mid_y, 0.0),
+            Vec3::new(rim * 0.5, half_h, hz),
+            fr4_col,
+            0.08,
+            0.75,
+            0.0,
+        );
+        self.append_box(
+            Vec3::new(hx + rim * 0.5, mid_y, 0.0),
+            Vec3::new(rim * 0.5, half_h, hz),
+            fr4_col,
             0.08,
             0.75,
             0.0,
         );
 
         let frame_col = [0.78, 0.80, 0.84, 1.0];
-        let y = 0.00001;
-        self.append_box(Vec3::new(0.0, y, -hz - 0.0018), Vec3::new(hx + 0.002, 0.00003, 0.00025), frame_col, 0.0, 0.8, 0.0);
-        self.append_box(Vec3::new(0.0, y,  hz + 0.0018), Vec3::new(hx + 0.002, 0.00003, 0.00025), frame_col, 0.0, 0.8, 0.0);
-        self.append_box(Vec3::new(-hx - 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
-        self.append_box(Vec3::new( hx + 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
+        for &y in &[PERFBOARD_TOP_Y + 0.00003, PERFBOARD_BOTTOM_Y - 0.00003] {
+            self.append_box(Vec3::new(0.0, y, -hz - 0.0018), Vec3::new(hx + 0.002, 0.00003, 0.00025), frame_col, 0.0, 0.8, 0.0);
+            self.append_box(Vec3::new(0.0, y,  hz + 0.0018), Vec3::new(hx + 0.002, 0.00003, 0.00025), frame_col, 0.0, 0.8, 0.0);
+            self.append_box(Vec3::new(-hx - 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
+            self.append_box(Vec3::new( hx + 0.0018, y, 0.0), Vec3::new(0.00025, 0.00003, hz + 0.002), frame_col, 0.0, 0.8, 0.0);
+        }
 
         let silver = [0.84, 0.86, 0.90, 1.0];
         for &(cx, cz) in &[
-            (-hx - 0.0012, -hz - 0.0012),
-            ( hx + 0.0012, -hz - 0.0012),
-            (-hx - 0.0012,  hz + 0.0012),
-            ( hx + 0.0012,  hz + 0.0012),
+            (-hx - 0.002, -hz - 0.002),
+            ( hx + 0.002, -hz - 0.002),
+            (-hx - 0.002,  hz + 0.002),
+            ( hx + 0.002,  hz + 0.002),
         ] {
-            self.append_box(Vec3::new(cx, 0.00004, cz), Vec3::new(0.0022, 0.00005, 0.0022), silver, 0.92, 0.20, 0.0);
-            self.append_box(Vec3::new(cx, 0.00007, cz), Vec3::new(0.0012, 0.00006, 0.0012), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
+            for &y in &[PERFBOARD_TOP_Y + 0.00004, PERFBOARD_BOTTOM_Y - 0.00004] {
+                self.append_box(Vec3::new(cx, y, cz), Vec3::new(0.0018, 0.00004, 0.0018), silver, 0.92, 0.20, 0.0);
+                self.append_box(Vec3::new(cx, y + if y > -0.0008 { 0.00003 } else { -0.00003 }, cz), Vec3::new(0.0010, 0.00004, 0.0010), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
+            }
         }
 
         if let Some(hpos) = hovered_hole {
+            let hy = if view_from_below {
+                PERFBOARD_BOTTOM_Y - 0.00008
+            } else {
+                PERFBOARD_TOP_Y + 0.00010
+            };
             self.append_box(
-                Vec3::new(hpos.x, 0.00008, hpos.z),
+                Vec3::new(hpos.x, hy, hpos.z),
                 Vec3::new(0.00118, 0.00006, 0.00118),
                 [0.35, 0.72, 1.0, 0.95],
                 0.2,
@@ -228,7 +347,22 @@ impl CpuMesh {
         let dupont_black = [0.065, 0.068, 0.075, 1.0];
         let pin_metal = [0.88, 0.76, 0.30, 1.0];
         for &anchor in &[start, end] {
-            self.append_box(anchor + Vec3::Y * 0.0005, Vec3::new(0.00032, 0.0007, 0.00032), pin_metal, 0.92, 0.20, 0.0);
+            // Through-hole metal pin extending down into and slightly past the underside of the perfboard when seated on the board
+            let pin_bottom = if anchor.y < 0.001 {
+                PERFBOARD_BOTTOM_Y - 0.0007
+            } else {
+                anchor.y - 0.0002
+            };
+            let pin_top = anchor.y + 0.0012;
+            let pin_h = (pin_top - pin_bottom).max(0.0010);
+            self.append_box(
+                Vec3::new(anchor.x, pin_bottom + pin_h * 0.5, anchor.z),
+                Vec3::new(0.00032, pin_h * 0.5, 0.00032),
+                pin_metal,
+                0.92,
+                0.20,
+                0.0,
+            );
             self.append_box(
                 anchor + Vec3::Y * (WIRE_HOUSING_Y_OFFSET + housing_h * 0.5),
                 Vec3::new(WIRE_HOUSING_HALF_XZ, housing_h * 0.5, WIRE_HOUSING_HALF_XZ),
@@ -344,19 +478,60 @@ impl CpuMesh {
         );
     }
 
-    pub fn append_solder_bridge(&mut self, from_pad: Vec3, to_pad: Vec3) {
-        let mid = (from_pad + to_pad) * 0.5;
-        let delta = to_pad - from_pad;
-        let half_x = (delta.x.abs() * 0.5).max(0.00065);
-        let half_z = (delta.z.abs() * 0.5).max(0.00065);
-        self.append_box(
-            Vec3::new(mid.x, 0.00018, mid.z),
-            Vec3::new(half_x, 0.00016, half_z),
-            [0.84, 0.87, 0.92, 1.0],
-            0.92,
-            0.18,
-            0.0,
-        );
+    pub fn append_solder_bridge(
+        &mut self,
+        from_pad: Vec3,
+        to_pad: Vec3,
+        bottom_side: bool,
+        selected: bool,
+        signal_level: f32,
+    ) {
+        let y = if bottom_side {
+            PERFBOARD_BOTTOM_Y - 0.00022
+        } else {
+            PERFBOARD_TOP_Y + 0.00022
+        };
+        let a = Vec3::new(from_pad.x, y, from_pad.z);
+        let b = Vec3::new(to_pad.x, y, to_pad.z);
+        let delta = b - a;
+        let len = delta.length();
+        let col = if selected {
+            [1.0, 0.86, 0.30, 1.0]
+        } else if signal_level > 0.05 {
+            [0.92, 0.95, 1.0, 1.0]
+        } else {
+            [0.84, 0.87, 0.92, 1.0]
+        };
+        let emissive = if selected {
+            0.9
+        } else if signal_level > 0.05 {
+            signal_level * 0.55
+        } else {
+            0.0
+        };
+
+        // End solder blobs seated directly over both holes
+        let blob_h = 0.00024;
+        self.append_box(a, Vec3::new(0.00082, blob_h, 0.00082), col, 0.92, 0.18, emissive);
+        self.append_box(b, Vec3::new(0.00082, blob_h, 0.00082), col, 0.92, 0.18, emissive);
+
+        if len > 1e-5 {
+            let mut seg = CpuMesh::default();
+            seg.append_box(
+                Vec3::ZERO,
+                Vec3::new(len * 0.5, 0.00018, 0.00062),
+                col,
+                0.92,
+                0.18,
+                emissive,
+            );
+            let yaw = (-delta.z).atan2(delta.x);
+            let mat = Mat4::from_rotation_translation(
+                glam::Quat::from_rotation_y(yaw),
+                (a + b) * 0.5,
+            );
+            self.append_transformed(&seg, mat, None);
+        }
     }
 }
 
@@ -377,25 +552,27 @@ pub fn generate_perfboard_cell_texture() -> TextureData {
             let wy = ((y as f32) * 0.14).sin();
             let weave = (wx * wy * 3.5) as i16;
 
-            let (cr, cg, cb) = if r < 0.33 {
-                (6u8, 7u8, 9u8)
+            let (cr, cg, cb, ca) = if r < 0.34 {
+                // Transparent drill hole cutout so the user can look cleanly through the perfboard
+                (0u8, 0u8, 0u8, 0u8)
             } else if r < 0.39 {
-                let t = (r - 0.33) / 0.06;
-                let v = (48.0 + t * 130.0) as u8;
-                (v, v, (v as u16 + 6).min(255) as u8)
+                let t = (r - 0.34) / 0.05;
+                let v = (110.0 + t * 90.0) as u8;
+                (v, v, (v as u16 + 6).min(255) as u8, 255u8)
             } else if r < 0.72 {
                 let radial = 1.0 - ((r - 0.55).abs() / 0.17).clamp(0.0, 1.0);
                 let base = (206.0 + radial * 32.0).min(242.0) as u8;
-                (base, base, (base as u16 + 7).min(248) as u8)
+                (base, base, (base as u16 + 7).min(248) as u8, 255u8)
             } else if r < 0.76 {
                 let t = (r - 0.72) / 0.04;
                 let v = (180.0 * (1.0 - t) + 22.0 * t) as u8;
-                (v, v, (v as u16 + 4).min(255) as u8)
+                (v, v, (v as u16 + 4).min(255) as u8, 255u8)
             } else {
                 (
                     (20 + weave).clamp(12, 28) as u8,
                     (21 + weave).clamp(13, 29) as u8,
                     (24 + weave).clamp(15, 32) as u8,
+                    255u8,
                 )
             };
 
@@ -403,7 +580,7 @@ pub fn generate_perfboard_cell_texture() -> TextureData {
             rgba[idx] = cr;
             rgba[idx + 1] = cg;
             rgba[idx + 2] = cb;
-            rgba[idx + 3] = 255;
+            rgba[idx + 3] = ca;
         }
     }
 

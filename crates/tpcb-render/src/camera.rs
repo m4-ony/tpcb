@@ -79,6 +79,15 @@ impl OrbitCamera {
         self.pitch = 1.49;
     }
 
+    pub fn set_bottom_view(&mut self) {
+        self.yaw = 0.0;
+        self.pitch = -1.42;
+    }
+
+    pub fn is_viewing_from_below(&self) -> bool {
+        self.eye_position().y < -0.0008
+    }
+
     pub fn set_front_view(&mut self) {
         self.yaw = 0.0;
         self.pitch = 0.18;

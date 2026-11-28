@@ -410,8 +410,8 @@ impl SimEngine {
                 instance_id: comp.instance_id,
                 pin_id: "b".to_string(),
             };
-            let pins_a = connected_board_pins(&ep_a, project);
-            let pins_b = connected_board_pins(&ep_b, project);
+            let pins_a = connected_board_pins(&ep_a, project, registry);
+            let pins_b = connected_board_pins(&ep_b, project, registry);
 
             let mut bridge_has_gnd = false;
             let mut bridge_has_pwr = false;
@@ -447,11 +447,23 @@ impl SimEngine {
             return;
         };
 
-        // Build endpoint potentials through wires + passive resistors + closed buttons
+        // Build endpoint potentials through wires + solder traces + passive resistors + closed buttons
         let mut adj: HashMap<WireEndpoint, Vec<WireEndpoint>> = HashMap::new();
         for w in &project.scene.wires {
             adj.entry(w.from.clone()).or_default().push(w.to.clone());
             adj.entry(w.to.clone()).or_default().push(w.from.clone());
+        }
+        for t in &project.scene.traces {
+            let a = WireEndpoint::PerfboardHole {
+                hx: t.from_hx,
+                hz: t.from_hz,
+            };
+            let b = WireEndpoint::PerfboardHole {
+                hx: t.to_hx,
+                hz: t.to_hz,
+            };
+            adj.entry(a.clone()).or_default().push(b.clone());
+            adj.entry(b).or_default().push(a);
         }
         // Bridge across resistors, pressed buttons, and interactive perfboard holes where leads sit
         for comp in &project.scene.components {
@@ -623,17 +635,63 @@ impl SimEngine {
     }
 }
 
-fn connected_board_pins(start: &WireEndpoint, project: &Project) -> Vec<u32> {
-    let mut out = Vec::new();
+fn connected_board_pins(
+    start: &WireEndpoint,
+    project: &Project,
+    registry: &AssetRegistry,
+) -> Vec<u32> {
+    let mut adj: HashMap<WireEndpoint, Vec<WireEndpoint>> = HashMap::new();
     for w in &project.scene.wires {
-        if &w.from == start
-            && let WireEndpoint::BoardPin { pin_id } = w.to
-        {
+        adj.entry(w.from.clone()).or_default().push(w.to.clone());
+        adj.entry(w.to.clone()).or_default().push(w.from.clone());
+    }
+    for t in &project.scene.traces {
+        let a = WireEndpoint::PerfboardHole {
+            hx: t.from_hx,
+            hz: t.from_hz,
+        };
+        let b = WireEndpoint::PerfboardHole {
+            hx: t.to_hx,
+            hz: t.to_hz,
+        };
+        adj.entry(a.clone()).or_default().push(b.clone());
+        adj.entry(b).or_default().push(a);
+    }
+    for comp in &project.scene.components {
+        if let Some(def) = registry.component(&comp.comp_id) {
+            for pin in &def.pins {
+                if let Some(anchor) = def.pin_anchor(pin)
+                    && anchor.pos[1] < 0.0015
+                {
+                    let wp = comp.world_pin_pos(anchor.position());
+                    let hx = (wp.x / 0.00254).round() as i32;
+                    let hz = (wp.z / 0.00254).round() as i32;
+                    let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                    let pin_ep = WireEndpoint::ComponentPin {
+                        instance_id: comp.instance_id,
+                        pin_id: pin.id.clone(),
+                    };
+                    adj.entry(pin_ep.clone()).or_default().push(hole_ep.clone());
+                    adj.entry(hole_ep).or_default().push(pin_ep);
+                }
+            }
+        }
+    }
+
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![start.clone()];
+    visited.insert(start.clone());
+    let mut out = Vec::new();
+    while let Some(curr) = stack.pop() {
+        if let WireEndpoint::BoardPin { pin_id } = curr {
             out.push(pin_id);
-        } else if &w.to == start
-            && let WireEndpoint::BoardPin { pin_id } = w.from
-        {
-            out.push(pin_id);
+        }
+        if let Some(neighbors) = adj.get(&curr) {
+            for n in neighbors {
+                if visited.insert(n.clone()) {
+                    stack.push(n.clone());
+                }
+            }
         }
     }
     out
@@ -660,10 +718,10 @@ fn compile_source(
         }
     }
 
-    if language == CodeLanguage::MicroPython {
-        compile_python_ast(source, &mut prog);
-    } else {
-        compile_c_ast(source, &mut prog);
+    match language {
+        CodeLanguage::MicroPython => compile_python_ast(source, &mut prog),
+        CodeLanguage::Rust => compile_rust_ast(source, &mut prog),
+        CodeLanguage::ArduinoCpp => compile_c_ast(source, &mut prog),
     }
 
     prog
@@ -986,100 +1044,455 @@ fn parse_c_expr(node: Node<'_>, bytes: &[u8]) -> Expr {
     }
 }
 
+fn parse_simple_expr(raw: &str, pin_vars: &HashMap<String, i64>) -> Expr {
+    let s = raw.trim();
+    if let Some(inner) = s.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+        return parse_simple_expr(inner, pin_vars);
+    }
+    for (op_str, op) in [
+        ("==", BinOpKind::Eq),
+        ("!=", BinOpKind::Ne),
+        ("<=", BinOpKind::Le),
+        (">=", BinOpKind::Ge),
+        ("<", BinOpKind::Lt),
+        (">", BinOpKind::Gt),
+        ("+", BinOpKind::Add),
+        ("-", BinOpKind::Sub),
+        ("*", BinOpKind::Mul),
+        ("/", BinOpKind::Div),
+        ("%", BinOpKind::Mod),
+    ] {
+        if let Some((l, r)) = s.split_once(op_str)
+            && !l.trim().is_empty()
+            && !r.trim().is_empty()
+        {
+            return Expr::BinOp {
+                op,
+                lhs: Box::new(parse_simple_expr(l, pin_vars)),
+                rhs: Box::new(parse_simple_expr(r, pin_vars)),
+            };
+        }
+    }
+    if let Some(inner) = s
+        .strip_prefix("digital_read(")
+        .or_else(|| s.strip_prefix("digitalRead("))
+        .and_then(|x| x.strip_suffix(')'))
+    {
+        return Expr::DigitalRead(Box::new(parse_simple_expr(inner, pin_vars)));
+    }
+    if let Some((obj, rest)) = s.split_once('.')
+        && rest.trim() == "value()"
+        && let Some(&pin_num) = pin_vars.get(obj.trim())
+    {
+        return Expr::DigitalRead(Box::new(Expr::Int(pin_num)));
+    }
+    if s == "HIGH" || s == "True" || s == "true" {
+        return Expr::Int(1);
+    }
+    if s == "LOW" || s == "False" || s == "false" {
+        return Expr::Int(0);
+    }
+    if let Ok(v) = s.parse::<i64>() {
+        return Expr::Int(v);
+    }
+    Expr::Var(s.to_string())
+}
+
 fn compile_python_ast(source: &str, prog: &mut CompiledProgram) {
-    // Lightweight MicroPython line/AST interpreter supporting Pin(N, Pin.OUT), led.value(1/0), sleep_ms(ms), print()
     let mut parser = Parser::new();
     let _ = parser.set_language(&tree_sitter_python::LANGUAGE.into());
     let _ = parser.parse(source, None);
 
     let mut pin_vars: HashMap<String, i64> = HashMap::new();
     let mut in_loop = false;
+    let lines: Vec<&str> = source.lines().collect();
+    let mut i = 0usize;
 
-    for raw_line in source.lines() {
+    while i < lines.len() {
+        let raw_line = lines[i];
         let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        let indent = raw_line.len() - raw_line.trim_start().len();
+        i += 1;
+
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("from ") || trimmed.starts_with("import ") {
             continue;
         }
         if trimmed.starts_with("while True") || trimmed.starts_with("while 1") {
             in_loop = true;
             continue;
         }
-        let target = if in_loop && (raw_line.starts_with(' ') || raw_line.starts_with('\t')) {
+        if indent == 0 {
+            in_loop = false;
+        }
+
+        // Top-level constant assignment `LED_PIN = 2`
+        if !in_loop
+            && let Some((lhs, rhs)) = trimmed.split_once('=')
+            && !lhs.contains('(')
+            && !rhs.trim().starts_with("Pin(")
+            && !rhs.trim().starts_with("PWM(")
+            && let Ok(v) = rhs.trim().parse::<i64>()
+        {
+            prog.globals.insert(lhs.trim().to_string(), v);
+            continue;
+        }
+
+        let target = if in_loop {
             &mut prog.loop_stmts
         } else {
-            in_loop = false;
             &mut prog.setup_stmts
         };
 
-        // Match `led = Pin(2, Pin.OUT)`
-        if let Some((lhs, rhs)) = trimmed.split_once('=')
-            && rhs.trim().starts_with("Pin(")
+        // Handle Python `if cond:` / `else:` block
+        if let Some(cond_str) = trimmed.strip_prefix("if ").and_then(|s| s.strip_suffix(':')) {
+            let cond = parse_simple_expr(cond_str, &pin_vars);
+            let mut then_body = Vec::new();
+            let mut else_body = Vec::new();
+            while i < lines.len() {
+                let l = lines[i];
+                let lt = l.trim();
+                let li = l.len() - l.trim_start().len();
+                if lt.is_empty() || lt.starts_with('#') {
+                    i += 1;
+                    continue;
+                }
+                if li <= indent {
+                    break;
+                }
+                parse_python_simple_line(lt, &prog.globals, &mut pin_vars, &mut then_body);
+                i += 1;
+            }
+            if i < lines.len() && lines[i].trim() == "else:" {
+                let else_indent = lines[i].len() - lines[i].trim_start().len();
+                i += 1;
+                while i < lines.len() {
+                    let l = lines[i];
+                    let lt = l.trim();
+                    let li = l.len() - l.trim_start().len();
+                    if lt.is_empty() || lt.starts_with('#') {
+                        i += 1;
+                        continue;
+                    }
+                    if li <= else_indent {
+                        break;
+                    }
+                    parse_python_simple_line(lt, &prog.globals, &mut pin_vars, &mut else_body);
+                    i += 1;
+                }
+            }
+            target.push(Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            });
+            continue;
+        }
+
+        parse_python_simple_line(trimmed, &prog.globals, &mut pin_vars, target);
+    }
+}
+
+fn parse_python_simple_line(
+    trimmed: &str,
+    globals: &HashMap<String, i64>,
+    pin_vars: &mut HashMap<String, i64>,
+    target: &mut Vec<Stmt>,
+) {
+    let resolve_pin = |tok: &str| -> Option<i64> {
+        let t = tok.trim();
+        t.parse::<i64>().ok().or_else(|| globals.get(t).copied())
+    };
+
+    // Match `led = Pin(2, Pin.OUT)` or `btn = Pin(BTN_PIN, Pin.IN, Pin.PULL_UP)`
+    if let Some((lhs, rhs)) = trimmed.split_once('=')
+        && rhs.trim().starts_with("Pin(")
+    {
+        let var_name = lhs.trim().to_string();
+        let inside = rhs.trim().trim_start_matches("Pin(").trim_end_matches(')');
+        let parts: Vec<_> = inside.split(',').collect();
+        if let Some(p_str) = parts.first()
+            && let Some(pin_num) = resolve_pin(p_str)
         {
-            let var_name = lhs.trim().to_string();
-            let inside = rhs.trim().trim_start_matches("Pin(").trim_end_matches(')');
-            let parts: Vec<_> = inside.split(',').collect();
-            if let Some(p_str) = parts.first()
-                && let Ok(pin_num) = p_str.trim().parse::<i64>()
-            {
-                pin_vars.insert(var_name, pin_num);
-                target.push(Stmt::PinMode {
-                    pin: Expr::Int(pin_num),
-                    mode: PinMode::Output,
-                });
+            pin_vars.insert(var_name, pin_num);
+            let mode = if inside.contains("PULL_UP") {
+                PinMode::InputPullup
+            } else if inside.contains("Pin.IN") {
+                PinMode::Input
+            } else {
+                PinMode::Output
+            };
+            target.push(Stmt::PinMode {
+                pin: Expr::Int(pin_num),
+                mode,
+            });
+        }
+        return;
+    }
+
+    // Match `pinMode(pin, OUTPUT)` / `digitalWrite(pin, val)` / `analogWrite(pin, val)`
+    if let Some(inner) = trimmed.strip_prefix("pin_mode(").or_else(|| trimmed.strip_prefix("pinMode(")).and_then(|s| s.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        let mode = if b.contains("INPUT_PULLUP") {
+            PinMode::InputPullup
+        } else if b.contains("OUTPUT") {
+            PinMode::Output
+        } else {
+            PinMode::Input
+        };
+        target.push(Stmt::PinMode {
+            pin: parse_simple_expr(a, pin_vars),
+            mode,
+        });
+        return;
+    }
+    if let Some(inner) = trimmed.strip_prefix("digital_write(").or_else(|| trimmed.strip_prefix("digitalWrite(")).and_then(|s| s.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        target.push(Stmt::DigitalWrite {
+            pin: parse_simple_expr(a, pin_vars),
+            val: parse_simple_expr(b, pin_vars),
+        });
+        return;
+    }
+    if let Some(inner) = trimmed.strip_prefix("analog_write(").or_else(|| trimmed.strip_prefix("analogWrite(")).and_then(|s| s.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        target.push(Stmt::AnalogWrite {
+            pin: parse_simple_expr(a, pin_vars),
+            val: parse_simple_expr(b, pin_vars),
+        });
+        return;
+    }
+
+    // Match `led.value(1)` / `led.on()` / `led.off()` / `led.duty(128)`
+    if let Some((obj, call)) = trimmed.split_once('.')
+        && let Some(&pin_num) = pin_vars.get(obj.trim())
+    {
+        if call.starts_with("on()") {
+            target.push(Stmt::DigitalWrite {
+                pin: Expr::Int(pin_num),
+                val: Expr::Int(1),
+            });
+        } else if call.starts_with("off()") {
+            target.push(Stmt::DigitalWrite {
+                pin: Expr::Int(pin_num),
+                val: Expr::Int(0),
+            });
+        } else if let Some(val_str) = call.strip_prefix("value(").and_then(|s| s.strip_suffix(')'))
+            && !val_str.trim().is_empty()
+        {
+            target.push(Stmt::DigitalWrite {
+                pin: Expr::Int(pin_num),
+                val: parse_simple_expr(val_str, pin_vars),
+            });
+        } else if let Some(val_str) = call.strip_prefix("duty(").and_then(|s| s.strip_suffix(')')) {
+            target.push(Stmt::AnalogWrite {
+                pin: Expr::Int(pin_num),
+                val: parse_simple_expr(val_str, pin_vars),
+            });
+        }
+        return;
+    }
+
+    if let Some(ms_str) = trimmed
+        .strip_prefix("sleep_ms(")
+        .or_else(|| trimmed.strip_prefix("time.sleep_ms("))
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        target.push(Stmt::Delay {
+            ms: parse_simple_expr(ms_str, pin_vars),
+        });
+    } else if let Some(sec_str) = trimmed
+        .strip_prefix("sleep(")
+        .or_else(|| trimmed.strip_prefix("time.sleep("))
+        .and_then(|s| s.strip_suffix(')'))
+        && let Ok(sec) = sec_str.trim().parse::<f64>()
+    {
+        target.push(Stmt::Delay {
+            ms: Expr::Int((sec * 1000.0) as i64),
+        });
+    } else if let Some(msg) = trimmed
+        .strip_prefix("print(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let m = msg.trim();
+        let val = if (m.starts_with('"') && m.ends_with('"')) || (m.starts_with('\'') && m.ends_with('\'')) {
+            PrintVal::Str(m[1..m.len() - 1].to_string())
+        } else {
+            PrintVal::Expr(parse_simple_expr(m, pin_vars))
+        };
+        target.push(Stmt::SerialPrint { val, newline: true });
+    } else if let Some((lhs, rhs)) = trimmed.split_once('=')
+        && !lhs.contains('(')
+        && !lhs.ends_with('!')
+        && !lhs.ends_with('=')
+        && !lhs.ends_with('<')
+        && !lhs.ends_with('>')
+    {
+        target.push(Stmt::Assign {
+            name: lhs.trim().to_string(),
+            expr: parse_simple_expr(rhs, pin_vars),
+        });
+    }
+}
+
+fn compile_rust_ast(source: &str, prog: &mut CompiledProgram) {
+    let pin_vars: HashMap<String, i64> = HashMap::new();
+    let mut in_loop = false;
+    let mut loop_depth = 0i32;
+    let lines: Vec<&str> = source.lines().collect();
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        i += 1;
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("use ") || trimmed.starts_with("fn main") {
+            continue;
+        }
+        // Global `const NAME: i32 = 2;`
+        if let Some(rest) = trimmed.strip_prefix("const ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+        {
+            let name = lhs.split(':').next().unwrap_or("").trim();
+            let val_s = rhs.trim().trim_end_matches(';').trim();
+            if let Ok(v) = val_s.parse::<i64>() {
+                prog.globals.insert(name.to_string(), v);
+            }
+            continue;
+        }
+        if trimmed.starts_with("loop {") || trimmed == "loop {" {
+            in_loop = true;
+            loop_depth = 1;
+            continue;
+        }
+        if trimmed == "}" {
+            if in_loop {
+                loop_depth -= 1;
+                if loop_depth <= 0 {
+                    in_loop = false;
+                }
             }
             continue;
         }
 
-        // Match `led.value(1)` / `led.on()` / `led.off()`
-        if let Some((obj, call)) = trimmed.split_once('.')
-            && let Some(&pin_num) = pin_vars.get(obj.trim())
+        let target = if in_loop {
+            &mut prog.loop_stmts
+        } else {
+            &mut prog.setup_stmts
+        };
+
+        // Handle `if cond { ... } else { ... }`
+        if let Some(rest) = trimmed.strip_prefix("if ")
+            && let Some(cond_s) = rest.strip_suffix('{')
         {
-            if call.starts_with("on()") {
-                target.push(Stmt::DigitalWrite {
-                    pin: Expr::Int(pin_num),
-                    val: Expr::Int(1),
-                });
-            } else if call.starts_with("off()") {
-                target.push(Stmt::DigitalWrite {
-                    pin: Expr::Int(pin_num),
-                    val: Expr::Int(0),
-                });
-            } else if let Some(val_str) = call.strip_prefix("value(").and_then(|s| s.strip_suffix(')'))
-                && let Ok(v) = val_str.trim().parse::<i64>()
-            {
-                target.push(Stmt::DigitalWrite {
-                    pin: Expr::Int(pin_num),
-                    val: Expr::Int(v),
-                });
+            let cond = parse_simple_expr(cond_s, &pin_vars);
+            let mut then_body = Vec::new();
+            let mut else_body = Vec::new();
+            let mut in_else = false;
+            while i < lines.len() {
+                let lt = lines[i].trim();
+                i += 1;
+                if lt == "} else {" {
+                    in_else = true;
+                    continue;
+                }
+                if lt == "}" {
+                    break;
+                }
+                if in_else {
+                    parse_rust_simple_line(lt, &pin_vars, &mut else_body);
+                } else {
+                    parse_rust_simple_line(lt, &pin_vars, &mut then_body);
+                }
             }
+            target.push(Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            });
             continue;
         }
 
-        if let Some(ms_str) = trimmed
-            .strip_prefix("sleep_ms(")
-            .or_else(|| trimmed.strip_prefix("time.sleep_ms("))
-            .and_then(|s| s.strip_suffix(')'))
-            && let Ok(ms) = ms_str.trim().parse::<i64>()
+        parse_rust_simple_line(trimmed, &pin_vars, target);
+    }
+}
+
+fn parse_rust_simple_line(trimmed: &str, pin_vars: &HashMap<String, i64>, target: &mut Vec<Stmt>) {
+    let s = trimmed.trim().trim_end_matches(';').trim();
+    if s.is_empty() || s.starts_with("//") {
+        return;
+    }
+    if let Some(inner) = s.strip_prefix("pin_mode(").and_then(|x| x.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        let mode = if b.contains("INPUT_PULLUP") {
+            PinMode::InputPullup
+        } else if b.contains("OUTPUT") {
+            PinMode::Output
+        } else {
+            PinMode::Input
+        };
+        target.push(Stmt::PinMode {
+            pin: parse_simple_expr(a, pin_vars),
+            mode,
+        });
+    } else if let Some(inner) = s.strip_prefix("digital_write(").and_then(|x| x.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        target.push(Stmt::DigitalWrite {
+            pin: parse_simple_expr(a, pin_vars),
+            val: parse_simple_expr(b, pin_vars),
+        });
+    } else if let Some(inner) = s.strip_prefix("analog_write(").and_then(|x| x.strip_suffix(')'))
+        && let Some((a, b)) = inner.split_once(',')
+    {
+        target.push(Stmt::AnalogWrite {
+            pin: parse_simple_expr(a, pin_vars),
+            val: parse_simple_expr(b, pin_vars),
+        });
+    } else if let Some(inner) = s.strip_prefix("delay_ms(").and_then(|x| x.strip_suffix(')')) {
+        target.push(Stmt::Delay {
+            ms: parse_simple_expr(inner, pin_vars),
+        });
+    } else if let Some(inner) = s
+        .strip_prefix("println!(")
+        .or_else(|| s.strip_prefix("print!("))
+        .and_then(|x| x.strip_suffix(')'))
+    {
+        let newline = s.starts_with("println!");
+        let m = inner.trim();
+        let val = if m.starts_with('"') && m.ends_with('"') && m.len() >= 2 {
+            PrintVal::Str(m[1..m.len() - 1].to_string())
+        } else if let Some((fmt, arg)) = m.split_once(',')
+            && fmt.contains("{}")
         {
-            target.push(Stmt::Delay { ms: Expr::Int(ms) });
-        } else if let Some(sec_str) = trimmed
-            .strip_prefix("sleep(")
-            .or_else(|| trimmed.strip_prefix("time.sleep("))
-            .and_then(|s| s.strip_suffix(')'))
-            && let Ok(sec) = sec_str.trim().parse::<f64>()
-        {
-            target.push(Stmt::Delay {
-                ms: Expr::Int((sec * 1000.0) as i64),
-            });
-        } else if let Some(msg) = trimmed
-            .strip_prefix("print(")
-            .and_then(|s| s.strip_suffix(')'))
-        {
-            target.push(Stmt::SerialPrint {
-                val: PrintVal::Str(msg.trim().trim_matches('"').trim_matches('\'').to_string()),
-                newline: true,
-            });
-        }
+            PrintVal::Expr(parse_simple_expr(arg, pin_vars))
+        } else {
+            PrintVal::Str(m.trim_matches('"').to_string())
+        };
+        target.push(Stmt::SerialPrint { val, newline });
+    } else if let Some(rest) = s.strip_prefix("let ")
+        && let Some((lhs, rhs)) = rest.split_once('=')
+    {
+        let name = lhs
+            .trim()
+            .trim_start_matches("mut ")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim();
+        target.push(Stmt::Assign {
+            name: name.to_string(),
+            expr: parse_simple_expr(rhs, pin_vars),
+        });
+    } else if let Some((lhs, rhs)) = s.split_once('=')
+        && !lhs.contains('(')
+    {
+        target.push(Stmt::Assign {
+            name: lhs.trim().to_string(),
+            expr: parse_simple_expr(rhs, pin_vars),
+        });
     }
 }
 
@@ -1114,5 +1527,52 @@ mod tests {
             sim.component_states[&led_id].brightness < 0.1,
             "LED should be OFF during second 500ms"
         );
+    }
+
+    #[test]
+    fn test_rust_and_python_blink_execute_in_simulator() {
+        let temp_dir = std::env::temp_dir().join("tpcb_sim_test_assets_langs");
+        let registry = AssetRegistry::load_or_init(PathBuf::from(&temp_dir)).unwrap();
+        let mut proj = Project::starter_blink();
+        let led_id = proj.scene.components[0].instance_id;
+
+        // Embedded Rust blink
+        proj.code.language = CodeLanguage::Rust;
+        proj.code.source = r#"use tpcb_hal::*;
+const LED_PIN: i32 = 2;
+fn main() {
+    pin_mode(LED_PIN, OUTPUT);
+    loop {
+        digital_write(LED_PIN, HIGH);
+        delay_ms(500);
+        digital_write(LED_PIN, LOW);
+        delay_ms(500);
+    }
+}
+"#
+        .to_string();
+        let mut sim = SimEngine::new();
+        sim.reset(&proj, &registry);
+        sim.start(&proj, &registry);
+        sim.update(0.1, &proj, &registry);
+        assert!(sim.component_states[&led_id].brightness > 0.8, "Rust LED ON");
+
+        // MicroPython blink with const pin name
+        proj.code.language = CodeLanguage::MicroPython;
+        proj.code.source = r#"from machine import Pin
+from time import sleep_ms
+LED_PIN = 2
+pin_led_pin = Pin(LED_PIN, Pin.OUT)
+while True:
+    pin_led_pin.value(1)
+    sleep_ms(500)
+    pin_led_pin.value(0)
+    sleep_ms(500)
+"#
+        .to_string();
+        sim.reset(&proj, &registry);
+        sim.start(&proj, &registry);
+        sim.update(0.1, &proj, &registry);
+        assert!(sim.component_states[&led_id].brightness > 0.8, "MicroPython LED ON");
     }
 }

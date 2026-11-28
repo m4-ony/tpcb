@@ -12,11 +12,15 @@ use glam::{Mat4, Quat, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use camera::OrbitCamera;
-pub use mesh::{CpuMesh, PERFBOARD_PITCH, TextureData, Vertex3D, generate_perfboard_cell_texture};
+pub use mesh::{
+    CpuMesh, PERFBOARD_BOTTOM_Y, PERFBOARD_PITCH, PERFBOARD_TOP_Y, TextureData, Vertex3D,
+    generate_perfboard_cell_texture,
+};
 pub use picking::{
     Aabb3D, PickTarget, RoutedWire, can_place_component, can_place_wire_endpoint,
-    collect_scene_hitboxes, pick_scene, ray_plane_y, resolve_wire_plug, route_scene_wires,
-    snap_perfboard_hole, snap_perfboard_hole_coords,
+    collect_scene_hitboxes, is_through_hole_component_pin, pick_scene, ray_plane_y,
+    resolve_wire_plug, route_scene_wires, snap_perfboard_hole, snap_perfboard_hole_coords,
+    solder_trace_hitbox,
 };
 
 use tpcb_core::{AssetRegistry, PinAnalysis, PinUsageStatus, Project, SimType, WireEndpoint};
@@ -44,8 +48,11 @@ pub struct SceneRenderParams<'a> {
     pub selected_component: Option<u64>,
     pub selected_board_pin: Option<u32>,
     pub selected_wire: Option<u64>,
+    pub selected_trace: Option<u64>,
     pub pending_wire_start: Option<&'a WireEndpoint>,
+    pub pending_trace_start: Option<(i32, i32, bool)>,
     pub cursor_world_on_plane: Option<Vec3>,
+    pub view_from_below: bool,
     pub pulse_phase: f32,
     pub show_hitboxes: bool,
 }
@@ -455,7 +462,7 @@ impl ViewportRenderer {
                 None
             }
         });
-        scene.append_perfboard_frame(cols, rows, hovered_hole);
+        scene.append_perfboard_frame(cols, rows, hovered_hole, p.view_from_below);
 
         // Onboard LED glow (GPIO2 on ESP32, D13 on Uno/Nano, GP25 on Pico, PC13 on Blue Pill)
         let builtin_pin = match p.project.scene.board_id.as_str() {
@@ -583,17 +590,11 @@ impl ViewportRenderer {
             }
         }
 
-        // Cylindrical Dupont Jumper Wires + Solder Bridges
+        // Cylindrical Dupont Jumper Wires (no automatic solder bridges — user draws traces explicitly)
         for rw in &routed_wires {
             let Some(wire) = p.project.scene.wires.iter().find(|w| w.id == rw.wire_id) else {
                 continue;
             };
-            if (rw.from_plug - rw.from_pad).length() > 0.0005 {
-                scene.append_solder_bridge(rw.from_pad, rw.from_plug);
-            }
-            if (rw.to_plug - rw.to_pad).length() > 0.0005 {
-                scene.append_solder_bridge(rw.to_pad, rw.to_plug);
-            }
             let sig = p.sim.active_wires.get(&wire.id).copied().unwrap_or(0.0);
             let sel = p.selected_wire == Some(wire.id);
             if sel {
@@ -612,14 +613,39 @@ impl ViewportRenderer {
             );
         }
 
+        // User-drawn Solder Traces (bottom or top of perfboard)
+        for trace in &p.project.scene.traces {
+            let a = Vec3::new(
+                trace.from_hx as f32 * PERFBOARD_PITCH,
+                0.0,
+                trace.from_hz as f32 * PERFBOARD_PITCH,
+            );
+            let b = Vec3::new(
+                trace.to_hx as f32 * PERFBOARD_PITCH,
+                0.0,
+                trace.to_hz as f32 * PERFBOARD_PITCH,
+            );
+            let sel = p.selected_trace == Some(trace.id);
+            scene.append_solder_bridge(a, b, trace.bottom_side, sel, 0.0);
+        }
+
+        // Live Pending Solder Trace Preview
+        if let Some((shx, shz, bottom_side)) = p.pending_trace_start
+            && let Some(end_hole) = hovered_hole
+        {
+            let start_p = Vec3::new(
+                shx as f32 * PERFBOARD_PITCH,
+                0.0,
+                shz as f32 * PERFBOARD_PITCH,
+            );
+            scene.append_solder_bridge(start_p, end_hole, bottom_side, true, 0.9);
+        }
+
         // Live Pending Wire Preview
         if let Some(start_ep) = p.pending_wire_start
-            && let Some((start_pad, start_plug)) =
+            && let Some((_, start_plug)) =
                 resolve_wire_plug(start_ep, p.project, p.registry, &obstacles)
         {
-            if (start_plug - start_pad).length() > 0.0005 {
-                scene.append_solder_bridge(start_pad, start_plug);
-            }
             let end_pos = match p.hovered {
                 Some(PickTarget::BoardPin { world_pos, .. })
                 | Some(PickTarget::ComponentPin { world_pos, .. }) => Some(*world_pos),
@@ -976,6 +1002,64 @@ mod tests {
         assert!(
             !can_place_wire_endpoint(&WireEndpoint::PerfboardHole { hx, hz }, &proj, &registry),
             "wire endpoint on an occupied perfboard hole must be blocked"
+        );
+    }
+
+    #[test]
+    fn test_perfboard_is_double_sided_and_has_transparent_drill_holes() {
+        let tex = generate_perfboard_cell_texture();
+        let center_idx = (((tex.height / 2) * tex.width + (tex.width / 2)) * 4) as usize;
+        assert_eq!(
+            tex.rgba[center_idx + 3],
+            0,
+            "perfboard hole center must be transparent (alpha=0) so holes are see-through"
+        );
+        // Corner of the cell is FR4 substrate and must be opaque
+        assert_eq!(tex.rgba[3], 255, "FR4 substrate must be opaque");
+
+        let mesh = CpuMesh::build_perfboard_top_surface(50, 36);
+        let has_top = mesh.vertices.iter().any(|v| v.normal[1] > 0.9);
+        let has_bottom = mesh.vertices.iter().any(|v| v.normal[1] < -0.9);
+        let has_barrels = mesh.vertices.iter().any(|v| v.normal[1].abs() < 0.1);
+        assert!(has_top, "perfboard must have top face");
+        assert!(has_bottom, "perfboard must have bottom face");
+        assert!(has_barrels, "perfboard must have plated hole barrels");
+    }
+
+    #[test]
+    fn test_manual_solder_trace_connects_led_circuit_only_when_drawn() {
+        let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let registry =
+            AssetRegistry::load_or_init(workspace_root.join("assets")).expect("load assets");
+
+        // Starter blink has explicit underside solder bridges connecting LED leads to jumper wire holes
+        let mut proj = Project::starter_blink();
+        assert_eq!(proj.scene.traces.len(), 2);
+
+        let mut sim = SimEngine::new();
+        sim.reset(&proj, &registry);
+        sim.start(&proj, &registry);
+        sim.update(0.1, &proj, &registry);
+        let led_id = proj.scene.components[0].instance_id;
+        assert!(
+            sim.component_states
+                .get(&led_id)
+                .is_some_and(|s| s.brightness > 0.5),
+            "LED should light up when manual solder bridges are present"
+        );
+
+        // Removing the manual solder bridges breaks the circuit (no automatic grey connectors!)
+        proj.scene.traces.clear();
+        sim.solve_circuit(&proj, &registry);
+        assert!(
+            sim.component_states
+                .get(&led_id)
+                .is_none_or(|s| s.brightness < 0.05),
+            "LED must stay OFF when manual solder bridges are removed"
         );
     }
 

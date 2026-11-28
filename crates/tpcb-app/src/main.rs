@@ -242,7 +242,10 @@ impl eframe::App for TpcbApp {
             &mut self.undo_stack,
         );
 
-        if self.sim.running || self.workspace_ui.pending_wire_start.is_some() {
+        if self.sim.running
+            || self.workspace_ui.pending_wire_start.is_some()
+            || self.workspace_ui.pending_trace_start.is_some()
+        {
             ctx.request_repaint();
         }
 
@@ -484,13 +487,13 @@ impl eframe::App for TpcbApp {
                     ui.label("Pure-Rust Procedural CAD 3D MCU Simulator | Team: m4r7dev & OnyVeX");
                     ui.separator();
                     ui.strong("Keybindings:");
+                    ui.monospace("V / U / W / T Select / Use / Wire / Solder mode");
                     ui.monospace("Space        Run / Pause simulation");
                     ui.monospace("RMB          Orbit 3D camera");
                     ui.monospace("MMB          Pan 3D camera");
                     ui.monospace("Scroll       Zoom");
-                    ui.monospace("LMB Pin/Hole Connect Dupont wire");
                     ui.monospace("F            Focus camera");
-                    ui.monospace("G / R / Del  Move / Rotate 90 deg / Delete");
+                    ui.monospace("G / R / Del  Move / Rotate 90 deg / Delete (Select)");
                     ui.monospace("Ctrl+Z / Y   Undo / Redo");
                     ui.monospace("Ctrl+S / O   Save / Open .tpcb");
                 });

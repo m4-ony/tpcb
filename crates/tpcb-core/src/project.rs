@@ -104,6 +104,22 @@ pub struct Wire {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SolderTrace {
+    pub id: u64,
+    pub from_hx: i32,
+    pub from_hz: i32,
+    pub to_hx: i32,
+    pub to_hz: i32,
+    /// `true` = underside of the perfboard (classic solder bridge), `false` = top side.
+    #[serde(default = "default_trace_bottom")]
+    pub bottom_side: bool,
+}
+
+fn default_trace_bottom() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneState {
     pub board_id: String,
     #[serde(default = "default_perfboard_cols")]
@@ -112,6 +128,8 @@ pub struct SceneState {
     pub perfboard_rows: u32,
     pub components: Vec<PlacedComponent>,
     pub wires: Vec<Wire>,
+    #[serde(default)]
+    pub traces: Vec<SolderTrace>,
     pub next_id: u64,
 }
 
@@ -131,6 +149,7 @@ impl Default for SceneState {
             perfboard_rows: default_perfboard_rows(),
             components: Vec::new(),
             wires: Vec::new(),
+            traces: Vec::new(),
             next_id: 1,
         }
     }
@@ -196,6 +215,39 @@ impl SceneState {
 
     pub fn remove_wire(&mut self, wire_id: u64) {
         self.wires.retain(|w| w.id != wire_id);
+    }
+
+    pub fn add_trace(
+        &mut self,
+        from: (i32, i32),
+        to: (i32, i32),
+        bottom_side: bool,
+    ) -> Option<u64> {
+        if from == to {
+            return None;
+        }
+        let exists = self.traces.iter().any(|t| {
+            t.bottom_side == bottom_side
+                && (((t.from_hx, t.from_hz) == from && (t.to_hx, t.to_hz) == to)
+                    || ((t.from_hx, t.from_hz) == to && (t.to_hx, t.to_hz) == from))
+        });
+        if exists {
+            return None;
+        }
+        let id = self.alloc_id();
+        self.traces.push(SolderTrace {
+            id,
+            from_hx: from.0,
+            from_hz: from.1,
+            to_hx: to.0,
+            to_hz: to.1,
+            bottom_side,
+        });
+        Some(id)
+    }
+
+    pub fn remove_trace(&mut self, trace_id: u64) {
+        self.traces.retain(|t| t.id != trace_id);
     }
 
     pub fn endpoint_world_pos(&self, ep: &WireEndpoint, registry: &AssetRegistry) -> Option<Vec3> {
@@ -270,73 +322,63 @@ pub struct Project {
 impl Project {
     pub fn starter_blink() -> Self {
         let mut proj = Self::default();
-        let led_id = proj
-            .scene
+        // LED placed at hole (12, 3): anode at (12, 3), cathode at (13, 3)
+        proj.scene
             .add_component("led-red", "LED Red", [0.03048, 0.0, 0.00762]);
+        // Jumper wires plugged into adjacent perfboard holes (12, 5) and (13, 5)
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 2 },
-            WireEndpoint::ComponentPin {
-                instance_id: led_id,
-                pin_id: "anode".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 12, hz: 5 },
             [0.95, 0.25, 0.25],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 102 },
-            WireEndpoint::ComponentPin {
-                instance_id: led_id,
-                pin_id: "cathode".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 13, hz: 5 },
             [0.25, 0.25, 0.30],
         );
+        // Manual underside solder bridges connecting the LED leads to the jumper plug holes
+        proj.scene.add_trace((12, 3), (12, 5), true);
+        proj.scene.add_trace((13, 3), (13, 5), true);
         proj
     }
 
     pub fn starter_button_led() -> Self {
         let mut proj = Self::default();
         proj.manifest.name = "ESP32 Button Controlled LED".to_string();
-        let led_id = proj
-            .scene
+        // LED at (13, 5): anode (13, 5), cathode (14, 5)
+        proj.scene
             .add_component("led-red", "LED Red", [0.03302, 0.0, 0.01270]);
-        let btn_id = proj
-            .scene
+        // Button at (-13, 5): a (-13, 5), b (-11, 5)
+        proj.scene
             .add_component("button", "Taster", [-0.03302, 0.0, 0.01270]);
 
-        // LED on GPIO2 -> Anode, Cathode -> GND
+        // LED on GPIO2 -> hole (13, 7) -> solder bridge -> anode (13, 5); Cathode (14, 5) -> (14, 7) -> GND
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 2 },
-            WireEndpoint::ComponentPin {
-                instance_id: led_id,
-                pin_id: "anode".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 13, hz: 7 },
             [0.95, 0.25, 0.25],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 102 },
-            WireEndpoint::ComponentPin {
-                instance_id: led_id,
-                pin_id: "cathode".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 14, hz: 7 },
             [0.22, 0.22, 0.26],
         );
+        proj.scene.add_trace((13, 5), (13, 7), true);
+        proj.scene.add_trace((14, 5), (14, 7), true);
 
-        // Button between GPIO4 and GND (INPUT_PULLUP)
+        // Button between GPIO4 and GND (INPUT_PULLUP) via underside solder bridges
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 4 },
-            WireEndpoint::ComponentPin {
-                instance_id: btn_id,
-                pin_id: "a".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: -13, hz: 7 },
             [0.25, 0.75, 0.95],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 103 },
-            WireEndpoint::ComponentPin {
-                instance_id: btn_id,
-                pin_id: "b".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: -11, hz: 7 },
             [0.22, 0.22, 0.26],
         );
+        proj.scene.add_trace((-13, 5), (-13, 7), true);
+        proj.scene.add_trace((-11, 5), (-11, 7), true);
 
         proj.code.source = r#"// T-PCB Example: Interactive Button + LED
 const int LED_PIN = 2;
@@ -366,8 +408,8 @@ void loop() {
     pub fn starter_rgb_pwm() -> Self {
         let mut proj = Self::default();
         proj.manifest.name = "ESP32 RGB LED PWM".to_string();
-        let rgb_id = proj
-            .scene
+        // RGB LED at (14, 0): r=(13,0), cathode=(14,0), g=(15,0), b=(16,0)
+        proj.scene
             .add_component("led-rgb", "RGB LED", [0.03556, 0.0, 0.0]);
         let servo_id = proj
             .scene
@@ -375,36 +417,28 @@ void loop() {
 
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 18 },
-            WireEndpoint::ComponentPin {
-                instance_id: rgb_id,
-                pin_id: "r".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 13, hz: 2 },
             [0.95, 0.22, 0.22],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 19 },
-            WireEndpoint::ComponentPin {
-                instance_id: rgb_id,
-                pin_id: "g".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 15, hz: 2 },
             [0.22, 0.90, 0.35],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 21 },
-            WireEndpoint::ComponentPin {
-                instance_id: rgb_id,
-                pin_id: "b".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 16, hz: 2 },
             [0.25, 0.50, 0.98],
         );
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 102 },
-            WireEndpoint::ComponentPin {
-                instance_id: rgb_id,
-                pin_id: "cathode".to_string(),
-            },
+            WireEndpoint::PerfboardHole { hx: 14, hz: 2 },
             [0.22, 0.22, 0.26],
         );
+        proj.scene.add_trace((13, 0), (13, 2), true);
+        proj.scene.add_trace((14, 0), (14, 2), true);
+        proj.scene.add_trace((15, 0), (15, 2), true);
+        proj.scene.add_trace((16, 0), (16, 2), true);
 
         // Servo signal on GPIO5, VCC on 5V (VIN), GND
         proj.scene.add_wire(
@@ -631,6 +665,38 @@ pub fn analyze_pins(project: &Project, registry: &AssetRegistry) -> PinAnalysis 
         }
         if let WireEndpoint::BoardPin { pin_id } = wire.to {
             *wire_counts.entry(pin_id).or_insert(0) += 1;
+        }
+    }
+    for trace in &project.scene.traces {
+        let a = WireEndpoint::PerfboardHole {
+            hx: trace.from_hx,
+            hz: trace.from_hz,
+        };
+        let b = WireEndpoint::PerfboardHole {
+            hx: trace.to_hx,
+            hz: trace.to_hz,
+        };
+        adj.entry(a.clone()).or_default().push(b.clone());
+        adj.entry(b).or_default().push(a);
+    }
+    for comp in &project.scene.components {
+        if let Some(def) = registry.component(&comp.comp_id) {
+            for pin in &def.pins {
+                if let Some(anchor) = def.pin_anchor(pin)
+                    && anchor.pos[1] < 0.0015
+                {
+                    let wp = comp.world_pin_pos(anchor.position());
+                    let hx = (wp.x / 0.00254).round() as i32;
+                    let hz = (wp.z / 0.00254).round() as i32;
+                    let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                    let pin_ep = WireEndpoint::ComponentPin {
+                        instance_id: comp.instance_id,
+                        pin_id: pin.id.clone(),
+                    };
+                    adj.entry(pin_ep.clone()).or_default().push(hole_ep.clone());
+                    adj.entry(hole_ep).or_default().push(pin_ep);
+                }
+            }
         }
     }
 
