@@ -13,8 +13,9 @@ use tpcb_core::{
 };
 use tpcb_editor::CodeEditorState;
 use tpcb_render::{
-    OrbitCamera, PickTarget, SceneRenderParams, ViewportRenderer, pick_scene, ray_plane_y,
-    snap_grid_1_27mm,
+    OrbitCamera, PERFBOARD_HALF_X, PERFBOARD_HALF_Z, PickTarget, SceneRenderParams,
+    ViewportRenderer, can_place_component, pick_scene, ray_plane_y, snap_perfboard_hole,
+    snap_perfboard_hole_coords,
 };
 use tpcb_sim::SimEngine;
 
@@ -545,12 +546,17 @@ impl TpcbTabViewer<'_> {
             }
         }
 
+        let shift_held = ui.input(|i| i.modifiers.shift);
         if response.dragged_by(PointerButton::Middle) {
             let delta = response.drag_delta();
             self.ws.camera.pan(delta.x, delta.y);
         } else if response.dragged_by(PointerButton::Secondary) {
             let delta = response.drag_delta();
-            self.ws.camera.orbit(delta.x, delta.y);
+            if shift_held {
+                self.ws.camera.pan(delta.x, delta.y);
+            } else {
+                self.ws.camera.orbit(delta.x, delta.y);
+            }
         }
 
         // Compute 3D cursor ray & picking
@@ -568,7 +574,7 @@ impl TpcbTabViewer<'_> {
             cursor_plane_hit = ray_plane_y(ray_orig, ray_dir, 0.0);
             self.ws.hovered_target = pick_scene(ray_orig, ray_dir, self.project, self.registry);
 
-            // Handle active Grab-Move (`G`) or LMB drag on selected component
+            // Handle active Grab-Move (`G`) with 3D Hitbox collision check
             if let Some(grab_id) = self.ws.grab_mode_component
                 && let Some(hit) = cursor_plane_hit
                 && let Some((cid, rot_deg)) = self
@@ -581,17 +587,18 @@ impl TpcbTabViewer<'_> {
             {
                 let cand = snap_perfboard_hole(hit);
                 if can_place_component(&cid, cand, rot_deg, Some(grab_id), self.project)
-                && let Some(inst) = self
-                    .project
-                    .scene
-                    .components
-                    .iter_mut()
-                    .find(|c| c.instance_id == grab_id)
-            {
-                inst.position = snap_grid_1_27mm(hit);
+                    && let Some(inst) = self
+                        .project
+                        .scene
+                        .components
+                        .iter_mut()
+                        .find(|c| c.instance_id == grab_id)
+                {
+                    inst.position = cand;
+                }
             }
 
-            // Drag & Drop new component from Asset-Panel into 3D scene!
+            // Drag & Drop new component from Asset-Panel into 3D perfboard (with hitbox collision check)
             if let Some(comp_id) = self.ws.dragging_comp_asset.clone()
                 && ui.input(|i| i.pointer.any_released())
                 && let Some(hit) = cursor_plane_hit
@@ -599,17 +606,20 @@ impl TpcbTabViewer<'_> {
                 if let Some(def) = self.registry.component(&comp_id) {
                     let snapped = snap_perfboard_hole(hit);
                     if can_place_component(&def.id, snapped, 0.0, None, self.project) {
-                    self.undo_stack.push(self.project.scene.clone());
-                    let snapped = snap_grid_1_27mm(hit);
-                    let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
-                    self.ws.selected_component = Some(new_id);
-                    self.ws.status_message = format!("{} in 3D-Szene abgelegt.", def.name);
+                        self.undo_stack.push(self.project.scene.clone());
+                        let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
+                        self.ws.selected_component = Some(new_id);
+                        self.ws.status_message = format!("Placed {} on perfboard.", def.name);
+                    } else {
+                        self.ws.status_message =
+                            "Collision: position overlaps board or another component.".to_string();
+                    }
                 }
                 self.ws.dragging_comp_asset = None;
             }
         }
 
-        // LMB Drag directly moves a component body without needing 'G'
+        // LMB Drag directly moves a component body (with 3D hitbox collision check)
         if response.drag_started_by(PointerButton::Primary)
             && let Some(PickTarget::ComponentBody { instance_id, .. }) = &self.ws.hovered_target
         {
@@ -631,14 +641,15 @@ impl TpcbTabViewer<'_> {
         {
             let cand = snap_perfboard_hole(hit);
             if can_place_component(&cid, cand, rot_deg, Some(sel_id), self.project)
-            && let Some(inst) = self
-                .project
-                .scene
-                .components
-                .iter_mut()
-                .find(|c| c.instance_id == sel_id)
-        {
-            inst.position = snap_grid_1_27mm(hit);
+                && let Some(inst) = self
+                    .project
+                    .scene
+                    .components
+                    .iter_mut()
+                    .find(|c| c.instance_id == sel_id)
+            {
+                inst.position = cand;
+            }
         }
 
         // Handle Primary Click (Pin wiring, Component selection, Interactive Button press!)
@@ -817,9 +828,9 @@ impl TpcbTabViewer<'_> {
         painter.text(
             rect.left_bottom() + Vec2::new(10.0, -8.0),
             Align2::LEFT_BOTTOM,
-            "RMB: Orbit | MMB: Pan | Scroll: Zoom | LMB Pin→Pin: Kabel | G: Move | R: Rotate | Space: Play",
-            FontId::proportional(11.0),
-            Color32::from_rgba_unmultiplied(185, 192, 205, 185),
+            format!("{hole_hint}RMB: Orbit | MMB: Pan | Scroll: Zoom | Pin->Pin: Wire | G/R/Del | Space: Play"),
+            FontId::monospace(11.0),
+            Color32::from_rgba_unmultiplied(195, 202, 215, 200),
         );
 
         // Drag & Drop visual border highlight
