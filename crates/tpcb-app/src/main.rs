@@ -26,18 +26,18 @@ fn main() -> eframe::Result {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("T-PCB - Test Printed Circuit Board")
-            .with_inner_size([1480.0, 920.0])
+            .with_title("T-PCB // 3D MCU EDA & Circuit Simulator")
+            .with_inner_size([1520.0, 940.0])
             .with_min_inner_size([1024.0, 640.0]),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
 
-    info!("Launching T-PCB (pure procedural CAD mode)");
+    info!("Launching T-PCB");
     eframe::run_native(
         "T-PCB",
         native_options,
-        Box::new(move |cc| Ok(Box::new(TpcbApp::new(cc, registry, examples_dir)))),
+        Box::new(move |cc| Ok(Box::new(TpcbApp::new(cc, registry, assets_dir, examples_dir)))),
     )
 }
 
@@ -74,6 +74,7 @@ fn ensure_example_projects(examples_dir: &Path) {
 
 struct TpcbApp {
     registry: AssetRegistry,
+    assets_dir: PathBuf,
     examples_dir: PathBuf,
     project: Project,
     current_file: Option<PathBuf>,
@@ -89,6 +90,7 @@ impl TpcbApp {
     fn new(
         cc: &eframe::CreationContext<'_>,
         registry: AssetRegistry,
+        assets_dir: PathBuf,
         examples_dir: PathBuf,
     ) -> Self {
         apply_blender_theme(&cc.egui_ctx);
@@ -101,6 +103,7 @@ impl TpcbApp {
 
         Self {
             registry,
+            assets_dir,
             examples_dir,
             project,
             current_file: None,
@@ -110,6 +113,30 @@ impl TpcbApp {
             viewport_renderer,
             show_about: false,
             fps_smoothed: 60.0,
+        }
+    }
+
+    fn action_import_custom_board_glb(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("glTF 2.0 Binary (.glb)", &["glb"])
+            .pick_file()
+        {
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let bid = self.project.scene.board_id.clone();
+                    if let Err(e) = self.registry.install_board_glb(&self.assets_dir, &bid, bytes) {
+                        self.workspace_ui.status_message = format!("GLB IMPORT ERR: {e}");
+                        return;
+                    }
+                    if let Some(vp) = &mut self.viewport_renderer {
+                        vp.invalidate_board_cache(&bid);
+                    }
+                    self.workspace_ui.status_message = format!("INSTALLED CUSTOM .GLB FOR {bid}");
+                }
+                Err(e) => {
+                    self.workspace_ui.status_message = format!("READ ERR: {e}");
+                }
+            }
         }
     }
 
@@ -289,6 +316,11 @@ impl eframe::App for TpcbApp {
                             self.switch_board(&bid);
                             ui.close();
                         }
+                    }
+                    ui.separator();
+                    if ui.button("Import Custom .glb for Active Board...").clicked() {
+                        self.action_import_custom_board_glb();
+                        ui.close();
                     }
                 });
 

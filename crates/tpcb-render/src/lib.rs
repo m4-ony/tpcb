@@ -1,6 +1,8 @@
 pub mod camera;
+pub mod glb_loader;
 pub mod mesh;
 pub mod models;
+pub mod pcb_tex;
 pub mod picking;
 
 use std::collections::HashMap;
@@ -48,10 +50,16 @@ pub struct SceneRenderParams<'a> {
     pub show_hitboxes: bool,
 }
 
+struct GpuBoardDraw {
+    buffers: GpuMeshBuffers,
+    tex_bind_group: Option<wgpu::BindGroup>,
+}
+
 pub struct ViewportRenderer {
     pipeline: wgpu::RenderPipeline,
     cam_buffer: wgpu::Buffer,
     cam_bind_group: wgpu::BindGroup,
+    tex_bgl: wgpu::BindGroupLayout,
     white_bind_group: wgpu::BindGroup,
     perfboard_bind_group: wgpu::BindGroup,
     perfboard_gpu: GpuMeshBuffers,
@@ -62,7 +70,7 @@ pub struct ViewportRenderer {
     depth_view: wgpu::TextureView,
     egui_tex_id: egui::TextureId,
     size: [u32; 2],
-    board_gpu_cache: HashMap<String, GpuMeshBuffers>,
+    board_gpu_cache: HashMap<String, Vec<GpuBoardDraw>>,
     comp_mesh_cache: HashMap<(String, bool), CpuMesh>,
 }
 
@@ -227,6 +235,7 @@ impl ViewportRenderer {
             pipeline,
             cam_buffer,
             cam_bind_group,
+            tex_bgl,
             white_bind_group,
             perfboard_bind_group,
             perfboard_gpu,
@@ -240,6 +249,10 @@ impl ViewportRenderer {
             board_gpu_cache: HashMap::new(),
             comp_mesh_cache: HashMap::new(),
         }
+    }
+
+    pub fn invalidate_board_cache(&mut self, board_id: &str) {
+        self.board_gpu_cache.remove(board_id);
     }
 
     pub fn texture_id(&self) -> egui::TextureId {
@@ -285,12 +298,61 @@ impl ViewportRenderer {
             self.perfboard_dims = req_dims;
         }
 
-        // Lazy-upload active board procedural CAD mesh to static VRAM once
+        // Lazy-upload active board (uses custom .glb override if user provided one, else 1024px silkscreen procedural CAD)
         let board_id = &params.project.scene.board_id;
         if !self.board_gpu_cache.contains_key(board_id) {
-            let mesh = models::build_board_mesh(board_id);
-            let gpu = upload_cpu_mesh(&render_state.device, &mesh, board_id);
-            self.board_gpu_cache.insert(board_id.clone(), gpu);
+            let draws = if let Some(glb_bytes) = params.registry.board_glb_overrides.get(board_id)
+                && let Ok(loaded) = glb_loader::load_custom_glb(
+                    glb_bytes,
+                    Some(if board_id == "arduino-uno" { 0.0686 } else { 0.0520 }),
+                )
+            {
+                let tex_groups: Vec<wgpu::BindGroup> = loaded
+                    .textures
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| {
+                        create_texture_bind_group(
+                            &render_state.device,
+                            &render_state.queue,
+                            &self.tex_bgl,
+                            t,
+                            wgpu::AddressMode::ClampToEdge,
+                            &format!("glb_{board_id}_tex_{i}"),
+                        )
+                    })
+                    .collect();
+                loaded
+                    .submeshes
+                    .into_iter()
+                    .map(|sub| GpuBoardDraw {
+                        buffers: upload_cpu_mesh(&render_state.device, &sub.mesh, board_id),
+                        tex_bind_group: sub.texture_index.and_then(|idx| tex_groups.get(idx).cloned()),
+                    })
+                    .collect()
+            } else {
+                let (pcb_quad, hw_mesh) = models::build_board_meshes(board_id);
+                let silk_tex = pcb_tex::generate_board_pcb_texture(board_id);
+                let silk_bg = create_texture_bind_group(
+                    &render_state.device,
+                    &render_state.queue,
+                    &self.tex_bgl,
+                    &silk_tex,
+                    wgpu::AddressMode::ClampToEdge,
+                    &format!("pcb_silk_{board_id}"),
+                );
+                vec![
+                    GpuBoardDraw {
+                        buffers: upload_cpu_mesh(&render_state.device, &pcb_quad, &format!("{board_id}_silk")),
+                        tex_bind_group: Some(silk_bg),
+                    },
+                    GpuBoardDraw {
+                        buffers: upload_cpu_mesh(&render_state.device, &hw_mesh, &format!("{board_id}_hw")),
+                        tex_bind_group: None,
+                    },
+                ]
+            };
+            self.board_gpu_cache.insert(board_id.clone(), draws);
         }
 
         let aspect = (w as f32) / (h as f32);
@@ -356,15 +418,19 @@ impl ViewportRenderer {
             rpass.set_index_buffer(self.perfboard_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);
             rpass.draw_indexed(0..self.perfboard_gpu.index_count, 0, 0..1);
 
-            // Pass 2: Static VRAM-cached procedural CAD microcontroller board
-            rpass.set_bind_group(1, &self.white_bind_group, &[]);
-            if let Some(board_gpu) = self.board_gpu_cache.get(board_id) {
-                rpass.set_vertex_buffer(0, board_gpu.vbuf.slice(..));
-                rpass.set_index_buffer(board_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rpass.draw_indexed(0..board_gpu.index_count, 0, 0..1);
+            // Pass 2: Static VRAM-cached board (silkscreen textured procedural CAD or custom .glb override)
+            if let Some(draws) = self.board_gpu_cache.get(board_id) {
+                for d in draws {
+                    let bg = d.tex_bind_group.as_ref().unwrap_or(&self.white_bind_group);
+                    rpass.set_bind_group(1, bg, &[]);
+                    rpass.set_vertex_buffer(0, d.buffers.vbuf.slice(..));
+                    rpass.set_index_buffer(d.buffers.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rpass.draw_indexed(0..d.buffers.index_count, 0, 0..1);
+                }
             }
 
             // Pass 3: Perfboard frame, interactive components, pins, Dupont wires, optional hitboxes
+            rpass.set_bind_group(1, &self.white_bind_group, &[]);
             if let Some(dyn_gpu) = &dynamic_gpu {
                 rpass.set_vertex_buffer(0, dyn_gpu.vbuf.slice(..));
                 rpass.set_index_buffer(dyn_gpu.ibuf.slice(..), wgpu::IndexFormat::Uint32);

@@ -3,15 +3,53 @@ use glam::{Mat4, Quat, Vec3};
 
 use crate::mesh::{CpuMesh, Vertex3D};
 
-/// Builds a high-detail 1:1 procedural CAD mesh for any supported microcontroller board directly in memory.
-pub fn build_board_mesh(board_id: &str) -> CpuMesh {
-    match board_id {
+/// Builds a high-detail 1:1 procedural CAD `(pcb_top_uv_mesh, components_hardware_mesh)` pair.
+/// Separating the UV-mapped PCB top silkscreen quad from the 3D SMD/THT hardware components
+/// lets the 1024x1024 silkscreen & copper trace texture render with razor-sharp clarity!
+pub fn build_board_meshes(board_id: &str) -> (CpuMesh, CpuMesh) {
+    let hw = match board_id {
         "arduino-uno" => build_arduino_uno(),
         "arduino-nano" => build_arduino_nano(),
         "rp2040-pico" => build_rp2040_pico(),
         "stm32-bluepill" => build_stm32_bluepill(),
         _ => build_esp32_devkit(),
+    };
+    let (hx, hz) = match board_id {
+        "arduino-uno" => (0.0265, 0.0342),
+        "arduino-nano" => (0.0091, 0.0224),
+        "rp2040-pico" => (0.0104, 0.0254),
+        "stm32-bluepill" => (0.0113, 0.0264),
+        _ => (0.0139, 0.0257),
+    };
+    let pcb_top_quad = build_uv_pcb_top_quad(hx, hz, 0.00163);
+    (pcb_top_quad, hw)
+}
+
+pub fn build_board_mesh(board_id: &str) -> CpuMesh {
+    let (mut top, hw) = build_board_meshes(board_id);
+    top.append_transformed(&hw, Mat4::IDENTITY, None);
+    top
+}
+
+fn build_uv_pcb_top_quad(hx: f32, hz: f32, y: f32) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let verts = [
+        ([-hx, y,  hz], [0.0, 1.0]),
+        ([ hx, y,  hz], [1.0, 1.0]),
+        ([ hx, y, -hz], [1.0, 0.0]),
+        ([-hx, y, -hz], [0.0, 0.0]),
+    ];
+    for (pos, uv) in verts {
+        m.vertices.push(Vertex3D {
+            pos,
+            normal: [0.0, 1.0, 0.0],
+            color: [1.0, 1.0, 1.0, 1.0],
+            pbr: [0.06, 0.52, 0.0, 0.0],
+            uv,
+        });
     }
+    m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    m
 }
 
 /// Builds a high-detail procedural CAD mesh for any supported interactive component.
@@ -230,16 +268,28 @@ fn append_smd_tactile(m: &mut CpuMesh, c: Vec3, cap_color: [f32; 4]) {
 fn append_qfn_ic(m: &mut CpuMesh, center: Vec3, half: f32, height: f32, pins_per_side: usize, rot_deg: f32) {
     let mut tmp = CpuMesh::default();
     let solder = [0.84, 0.86, 0.89, 1.0];
-    tmp.append_box(Vec3::new(0.0, height * 0.5, 0.0), Vec3::new(half, height * 0.5, half), [0.06, 0.06, 0.07, 1.0], 0.12, 0.42, 0.0);
-    append_cylinder_y(&mut tmp, Vec3::new(-half * 0.65, height + 0.00002, -half * 0.65), half * 0.11, 0.00004, 10, [0.72, 0.72, 0.75, 1.0], 0.0, 0.6);
-    let span = half * 1.65;
+    // Beveled dark epoxy IC body (base + chamfered top cap + laser mark bar + Pin-1 dimple)
+    tmp.append_box(Vec3::new(0.0, height * 0.42, 0.0), Vec3::new(half, height * 0.42, half), [0.055, 0.055, 0.065, 1.0], 0.12, 0.44, 0.0);
+    tmp.append_box(Vec3::new(0.0, height * 0.90, 0.0), Vec3::new(half * 0.94, height * 0.10, half * 0.94), [0.07, 0.07, 0.08, 1.0], 0.12, 0.38, 0.0);
+    tmp.append_box(Vec3::new(0.0, height + 0.00002, -half * 0.15), Vec3::new(half * 0.58, 0.00002, half * 0.10), [0.42, 0.44, 0.48, 1.0], 0.1, 0.5, 0.0);
+    tmp.append_box(Vec3::new(-half * 0.12, height + 0.00002, half * 0.18), Vec3::new(half * 0.42, 0.00002, half * 0.07), [0.36, 0.38, 0.42, 1.0], 0.1, 0.5, 0.0);
+    append_cylinder_y(&mut tmp, Vec3::new(-half * 0.68, height + 0.00003, -half * 0.68), half * 0.11, 0.00004, 12, [0.75, 0.75, 0.78, 1.0], 0.0, 0.6);
+
+    // 3-segment Gull-Wing IC leads (shoulder + vertical leg + solder foot on gold pad)
+    let span = half * 1.66;
     let step = span / (pins_per_side.max(2) - 1) as f32;
     for i in 0..pins_per_side {
         let off = -span * 0.5 + (i as f32) * step;
-        tmp.append_box(Vec3::new(-half - 0.00028, 0.00018, off), Vec3::new(0.00032, 0.00016, 0.00014), solder, 0.9, 0.22, 0.0);
-        tmp.append_box(Vec3::new( half + 0.00028, 0.00018, off), Vec3::new(0.00032, 0.00016, 0.00014), solder, 0.9, 0.22, 0.0);
-        tmp.append_box(Vec3::new(off, 0.00018, -half - 0.00028), Vec3::new(0.00014, 0.00016, 0.00032), solder, 0.9, 0.22, 0.0);
-        tmp.append_box(Vec3::new(off, 0.00018,  half + 0.00028), Vec3::new(0.00014, 0.00016, 0.00032), solder, 0.9, 0.22, 0.0);
+        for s in [-1.0_f32, 1.0] {
+            // Left / Right gull-wing leads
+            tmp.append_box(Vec3::new(s * (half + 0.00016), height * 0.45, off), Vec3::new(0.00018, 0.00008, 0.00013), solder, 0.92, 0.18, 0.0);
+            tmp.append_box(Vec3::new(s * (half + 0.00030), height * 0.24, off), Vec3::new(0.00009, height * 0.22, 0.00013), solder, 0.92, 0.18, 0.0);
+            tmp.append_box(Vec3::new(s * (half + 0.00048), 0.00009, off), Vec3::new(0.00024, 0.00009, 0.00015), solder, 0.92, 0.18, 0.0);
+            // Front / Back gull-wing leads
+            tmp.append_box(Vec3::new(off, height * 0.45, s * (half + 0.00016)), Vec3::new(0.00013, 0.00008, 0.00018), solder, 0.92, 0.18, 0.0);
+            tmp.append_box(Vec3::new(off, height * 0.24, s * (half + 0.00030)), Vec3::new(0.00013, height * 0.22, 0.00009), solder, 0.92, 0.18, 0.0);
+            tmp.append_box(Vec3::new(off, 0.00009, s * (half + 0.00048)), Vec3::new(0.00015, 0.00009, 0.00024), solder, 0.92, 0.18, 0.0);
+        }
     }
     let mat = Mat4::from_rotation_translation(Quat::from_rotation_y(rot_deg.to_radians()), center);
     m.append_transformed(&tmp, mat, None);
@@ -259,9 +309,16 @@ fn append_dual_male_headers(m: &mut CpuMesh, pcb_top: f32, header_x: f32, count:
 }
 
 fn append_micro_usb(m: &mut CpuMesh, center: Vec3) {
-    m.append_box(center, Vec3::new(0.0039, 0.0014, 0.0028), [0.80, 0.82, 0.86, 1.0], 0.92, 0.20, 0.0);
-    m.append_box(center + Vec3::new(0.0, -0.0001, 0.00265), Vec3::new(0.0033, 0.00095, 0.00025), [0.03, 0.03, 0.04, 1.0], 0.0, 0.9, 0.0);
-    m.append_box(center + Vec3::new(0.0, 0.0, 0.0022), Vec3::new(0.0024, 0.00022, 0.0008), [0.18, 0.18, 0.20, 1.0], 0.2, 0.5, 0.0);
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    m.append_box(center, Vec3::new(0.0039, 0.0014, 0.0028), [0.80, 0.82, 0.86, 1.0], 0.92, 0.18, 0.0);
+    // Front rolled metal shield lip + recessed dark cavity + inner tongue + 5 gold USB contacts
+    m.append_box(center + Vec3::new(0.0, 0.0, 0.00285), Vec3::new(0.0041, 0.00155, 0.00012), [0.85, 0.87, 0.90, 1.0], 0.94, 0.16, 0.0);
+    m.append_box(center + Vec3::new(0.0, -0.00005, 0.00272), Vec3::new(0.0034, 0.00105, 0.00028), [0.025, 0.025, 0.035, 1.0], 0.0, 0.9, 0.0);
+    m.append_box(center + Vec3::new(0.0, 0.00015, 0.00235), Vec3::new(0.0024, 0.00020, 0.00075), [0.16, 0.16, 0.18, 1.0], 0.15, 0.5, 0.0);
+    for p in -2..=2 {
+        let px = (p as f32) * 0.00065;
+        m.append_box(center + Vec3::new(px, 0.00002, 0.00245), Vec3::new(0.00016, 0.00008, 0.00065), gold, 0.94, 0.18, 0.0);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -444,12 +501,17 @@ fn build_stm32_bluepill() -> CpuMesh {
 fn build_led(dome_color: [f32; 4]) -> CpuMesh {
     let mut m = CpuMesh::default();
     let lead = [0.84, 0.86, 0.90, 1.0];
-    m.append_box(Vec3::new(0.0, 0.0017, 0.0), Vec3::new(0.00025, 0.0031, 0.00025), lead, 0.92, 0.18, 0.0);
-    m.append_box(Vec3::new(0.00254, 0.0017, 0.0), Vec3::new(0.00025, 0.0031, 0.00025), lead, 0.92, 0.18, 0.0);
+    // Square 0.5mm tinned leads + internal leadframe anvil & post inside translucent dome!
+    m.append_box(Vec3::new(0.0, 0.0024, 0.0), Vec3::new(0.00024, 0.0038, 0.00024), lead, 0.92, 0.18, 0.0);
+    m.append_box(Vec3::new(0.00254, 0.0028, 0.0), Vec3::new(0.00024, 0.0042, 0.00024), lead, 0.92, 0.18, 0.0);
+    // Internal cathode reflector anvil cup at y = 7.2mm
+    append_cylinder_y(&mut m, Vec3::new(0.0021, 0.0072, 0.0), 0.00085, 0.0007, 14, lead, 0.95, 0.15);
     let cx = 0.00127;
-    append_cylinder_y(&mut m, Vec3::new(cx, 0.0052, 0.0), 0.0028, 0.0009, 24, dome_color, 0.05, 0.20);
-    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00245, 0.0048, 24, dome_color, 0.05, 0.16);
-    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00245, 10, 24, dome_color, 0.05, 0.14);
+    let mut trans = dome_color;
+    trans[3] = 0.86;
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0052, 0.0), 0.00285, 0.0009, 28, dome_color, 0.05, 0.18);
+    append_cylinder_y(&mut m, Vec3::new(cx, 0.0080, 0.0), 0.00248, 0.0048, 28, trans, 0.05, 0.14);
+    append_hemisphere_y(&mut m, Vec3::new(cx, 0.0104, 0.0), 0.00248, 12, 28, trans, 0.05, 0.12);
     m
 }
 
@@ -542,9 +604,23 @@ fn build_potentiometer() -> CpuMesh {
     let mut m = CpuMesh::default();
     let metal = [0.82, 0.84, 0.88, 1.0];
     m.append_box(Vec3::new(0.0, 0.0046, 0.0), Vec3::new(0.0048, 0.0046, 0.0048), [0.12, 0.36, 0.78, 1.0], 0.08, 0.45, 0.0);
-    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0108, 0.0), 0.0034, 0.0032, 22, metal, 0.88, 0.22);
-    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0165, 0.0), 0.0026, 0.0084, 22, [0.12, 0.12, 0.14, 1.0], 0.1, 0.5);
-    m.append_box(Vec3::new(0.0, 0.0208, 0.0014), Vec3::new(0.0004, 0.0002, 0.0010), [0.95, 0.95, 0.95, 1.0], 0.0, 0.5, 0.0);
+    // Hex nut + threaded metal bushing
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0097, 0.0), 0.0042, 0.0010, 6, metal, 0.90, 0.24);
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0114, 0.0), 0.0032, 0.0028, 24, metal, 0.88, 0.22);
+    // Knurled rotary knob with 18 3D grip splines around circumference + white indicator
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0168, 0.0), 0.0027, 0.0080, 24, [0.12, 0.12, 0.14, 1.0], 0.1, 0.48);
+    for k in 0..18 {
+        let a = (k as f32 / 18.0) * TAU;
+        m.append_box(
+            Vec3::new(a.cos() * 0.00272, 0.0168, a.sin() * 0.00272),
+            Vec3::new(0.00018, 0.0038, 0.00018),
+            [0.20, 0.21, 0.24, 1.0],
+            0.15,
+            0.5,
+            0.0,
+        );
+    }
+    m.append_box(Vec3::new(0.0, 0.0209, 0.0014), Vec3::new(0.00038, 0.00018, 0.0011), [0.95, 0.95, 0.95, 1.0], 0.0, 0.5, 0.0);
     for x in [-0.00254, 0.0, 0.00254] {
         m.append_box(Vec3::new(x, 0.0005, 0.00508), Vec3::new(0.00032, 0.0018, 0.00032), metal, 0.92, 0.2, 0.0);
     }
@@ -599,11 +675,20 @@ fn build_relay() -> CpuMesh {
     let pcb_top = 0.0016;
     let gold = [0.88, 0.72, 0.24, 1.0];
     m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0130, 0.0008, 0.0170), [0.08, 0.18, 0.42, 1.0], 0.1, 0.6, 0.0);
+    for &(mx, mz) in &[(-0.0110, -0.0150), (0.0110, -0.0150), (-0.0110, 0.0150), (0.0110, 0.0150)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0014, 0.0009);
+    }
     m.append_box(Vec3::new(0.0, pcb_top + 0.0078, -0.0010), Vec3::new(0.0078, 0.0078, 0.0095), [0.08, 0.46, 0.88, 1.0], 0.08, 0.35, 0.0);
     m.append_box(Vec3::new(0.0, pcb_top + 0.0046, -0.0135), Vec3::new(0.0078, 0.0046, 0.0034), [0.12, 0.54, 0.22, 1.0], 0.08, 0.5, 0.0);
     for sx in [-0.0050, 0.0, 0.0050] {
         append_cylinder_y(&mut m, Vec3::new(sx, pcb_top + 0.0094, -0.0135), 0.0016, 0.0004, 14, [0.82, 0.84, 0.88, 1.0], 0.9, 0.22);
+        m.append_box(Vec3::new(sx, pcb_top + 0.00965, -0.0135), Vec3::new(0.0012, 0.00008, 0.00022), [0.18, 0.18, 0.20, 1.0], 0.2, 0.6, 0.0);
     }
+    // Flyback diode (1N4007 black cylinder + silver cathode ring) + SOT-23 driver transistor + status SMD LEDs
+    append_cylinder_x(&mut m, Vec3::new(-0.0065, pcb_top + 0.0012, 0.0102), 0.0009, 0.0036, 14, [0.08, 0.08, 0.09, 1.0], 0.1, 0.45);
+    append_cylinder_x(&mut m, Vec3::new(-0.0052, pcb_top + 0.0012, 0.0102), 0.00093, 0.0006, 14, [0.85, 0.87, 0.90, 1.0], 0.9, 0.2);
+    append_smd_0603(&mut m, Vec3::new(0.0065, pcb_top + 0.00028, 0.0102), false, false);
+    append_smd_0603(&mut m, Vec3::new(0.0065, pcb_top + 0.00028, 0.0125), false, true);
     for x in [-0.00254, 0.0, 0.00254] {
         m.append_box(Vec3::new(x, pcb_top + 0.0016, 0.0127), Vec3::new(0.00035, 0.0022, 0.00035), gold, 0.92, 0.2, 0.0);
     }

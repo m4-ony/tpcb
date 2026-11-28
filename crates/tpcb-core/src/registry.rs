@@ -10,10 +10,12 @@ use crate::error::Result;
 pub struct AssetRegistry {
     pub boards: BTreeMap<String, BoardDef>,
     pub components: BTreeMap<String, ComponentDef>,
+    pub board_glb_overrides: BTreeMap<String, Vec<u8>>,
+    pub comp_glb_overrides: BTreeMap<String, Vec<u8>>,
 }
 
 impl AssetRegistry {
-    /// Loads declarative JSON definitions for all boards & components (instant < 5ms boot, no GLB files).
+    /// Loads declarative JSON definitions + any optional user-provided `.glb` overrides.
     pub fn load_or_init(assets_dir: impl AsRef<Path>) -> Result<Self> {
         let dir = assets_dir.as_ref();
         ensure_default_assets(dir)?;
@@ -26,10 +28,14 @@ impl AssetRegistry {
                 if !entry.file_type()?.is_dir() {
                     continue;
                 }
-                let json_path = entry.path().join("board.json");
+                let folder = entry.path();
+                let json_path = folder.join("board.json");
                 if json_path.exists() {
                     let data = std::fs::read(&json_path)?;
                     let def: BoardDef = serde_json::from_slice(&data)?;
+                    if let Some(glb_bytes) = find_optional_glb(&folder, &def.model) {
+                        reg.board_glb_overrides.insert(def.id.clone(), glb_bytes);
+                    }
                     reg.boards.insert(def.id.clone(), def);
                 }
             }
@@ -42,21 +48,44 @@ impl AssetRegistry {
                 if !entry.file_type()?.is_dir() {
                     continue;
                 }
-                let json_path = entry.path().join("comp.json");
+                let folder = entry.path();
+                let json_path = folder.join("comp.json");
                 if json_path.exists() {
                     let data = std::fs::read(&json_path)?;
                     let def: ComponentDef = serde_json::from_slice(&data)?;
+                    if let Some(glb_bytes) = find_optional_glb(&folder, &def.model) {
+                        reg.comp_glb_overrides.insert(def.id.clone(), glb_bytes);
+                    }
                     reg.components.insert(def.id.clone(), def);
                 }
             }
         }
 
         info!(
-            "Loaded {} boards and {} components (pure procedural CAD)",
+            "Loaded {} boards ({} custom .glb) and {} components ({} custom .glb)",
             reg.boards.len(),
-            reg.components.len()
+            reg.board_glb_overrides.len(),
+            reg.components.len(),
+            reg.comp_glb_overrides.len(),
         );
         Ok(reg)
+    }
+
+    pub fn install_board_glb(
+        &mut self,
+        assets_dir: &Path,
+        board_id: &str,
+        glb_bytes: Vec<u8>,
+    ) -> Result<()> {
+        let folder = assets_dir.join("boards").join(board_id);
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join("model.glb"), &glb_bytes)?;
+        if let Some(def) = self.boards.get_mut(board_id) {
+            def.model = "model.glb".to_string();
+            std::fs::write(folder.join("board.json"), serde_json::to_vec_pretty(def)?)?;
+        }
+        self.board_glb_overrides.insert(board_id.to_string(), glb_bytes);
+        Ok(())
     }
 
     pub fn board(&self, id: &str) -> Option<&BoardDef> {
@@ -99,6 +128,20 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn find_optional_glb(folder: &Path, model_field: &str) -> Option<Vec<u8>> {
+    if model_field.ends_with(".glb") {
+        let p = folder.join(model_field);
+        if p.exists() {
+            return std::fs::read(p).ok();
+        }
+    }
+    let fallback = folder.join("model.glb");
+    if fallback.exists() {
+        return std::fs::read(fallback).ok();
+    }
+    None
 }
 
 fn write_board_json(folder: &Path, def: &BoardDef) -> Result<()> {

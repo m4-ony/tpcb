@@ -141,8 +141,8 @@ impl CodeEditorState {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(nums)
-                                .font(FontId::new(13.5, FontFamily::Monospace))
-                                .color(Color32::from_rgb(105, 110, 120)),
+                                .font(FontId::new(11.5, FontFamily::Monospace))
+                                .color(Color32::from_rgb(95, 102, 114)),
                         )
                         .selectable(false),
                     );
@@ -158,7 +158,7 @@ impl CodeEditorState {
                     ui.add_sized(
                         ui.available_size(),
                         TextEdit::multiline(&mut code.source)
-                            .font(FontId::new(13.5, FontFamily::Monospace))
+                            .font(FontId::new(11.5, FontFamily::Monospace))
                             .code_editor()
                             .desired_width(f32::INFINITY)
                             .lock_focus(true)
@@ -282,7 +282,7 @@ fn apply_completion(source: &mut String, completion: &str) {
 }
 
 pub fn highlight_with_treesitter(code: &str, lang: CodeLanguage) -> LayoutJob {
-    let font_id = FontId::new(13.5, FontFamily::Monospace);
+    let font_id = FontId::new(11.5, FontFamily::Monospace);
     let default_fmt = TextFormat {
         font_id: font_id.clone(),
         color: Color32::from_rgb(212, 212, 212),

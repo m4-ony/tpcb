@@ -1,7 +1,7 @@
 pub mod theme;
 
 use egui::{
-    Align2, Color32, FontId, Id, Key, PointerButton, Pos2, Rect, RichText, ScrollArea, Sense,
+    Align2, Color32, FontId, Grid, Id, Key, PointerButton, Pos2, Rect, RichText, ScrollArea, Sense,
     Stroke, Ui, Vec2,
 };
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
@@ -26,46 +26,32 @@ pub use theme::apply_blender_theme;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DockTab {
     Library,
-    PinList,
+    Outliner,
+    PinMatrix,
     Viewport3D,
     Inspector,
     CodeEditor,
-    SerialMonitor,
+    Diagnostics,
 }
 
 impl DockTab {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Library => "Library",
-            Self::PinList => "Pins & Nets",
-            Self::Viewport3D => "3D Workbench",
-            Self::Inspector => "Inspector",
-            Self::CodeEditor => "Code Editor",
-            Self::SerialMonitor => "Serial Output",
+            Self::Library => "LIBRARY",
+            Self::Outliner => "OUTLINER",
+            Self::PinMatrix => "PIN MATRIX",
+            Self::Viewport3D => "3D VIEWPORT",
+            Self::Inspector => "INSPECTOR",
+            Self::CodeEditor => "FIRMWARE",
+            Self::Diagnostics => "SERIAL / ERC",
         }
     }
 }
 
-/// Modern CAD layout: maximum central 3D Workbench, left Library + Pins, right Inspector,
-/// bottom split Code Editor (68%) | Serial Output (32%).
-pub fn create_default_dock_state() -> DockState<DockTab> {
-    let mut dock = DockState::new(vec![DockTab::Viewport3D]);
-    let surface = dock.main_surface_mut();
-
-    let [main_row, bottom_row] =
-        surface.split_below(NodeIndex::root(), 0.74, vec![DockTab::CodeEditor]);
-    let [_editor, _serial] =
-        surface.split_right(bottom_row, 0.68, vec![DockTab::SerialMonitor]);
-
-    let [center_right, left_col] =
-        surface.split_left(main_row, 0.19, vec![DockTab::Library]);
-    let [_lib, _pins] =
-        surface.split_below(left_col, 0.58, vec![DockTab::PinList]);
-
-    let [_viewport, _inspector] =
-        surface.split_right(center_right, 0.78, vec![DockTab::Inspector]);
-
-    dock
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolMode {
+    Select,
+    Wire,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,14 +60,48 @@ enum LibraryMode {
     Boards,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiagTab {
+    Serial,
+    Erc,
+}
+
+/// Dense Power-User EDA/CAD Dock Layout:
+/// - Left (18.5%): `[LIBRARY | OUTLINER]` top (54%) + `[PIN MATRIX]` bottom (46%)
+/// - Center: `[3D VIEWPORT]`
+/// - Right (20.5%): `[INSPECTOR]`
+/// - Bottom (25%): `[FIRMWARE]` (64%) | `[SERIAL / ERC]` (36%)
+pub fn create_default_dock_state() -> DockState<DockTab> {
+    let mut dock = DockState::new(vec![DockTab::Viewport3D]);
+    let surface = dock.main_surface_mut();
+
+    let [main_row, bottom_row] =
+        surface.split_below(NodeIndex::root(), 0.75, vec![DockTab::CodeEditor]);
+    let [_editor, _diag] =
+        surface.split_right(bottom_row, 0.64, vec![DockTab::Diagnostics]);
+
+    let [center_right, left_col] =
+        surface.split_left(main_row, 0.185, vec![DockTab::Library, DockTab::Outliner]);
+    let [_lib_outliner, _pins] =
+        surface.split_below(left_col, 0.54, vec![DockTab::PinMatrix]);
+
+    let [_viewport, _inspector] =
+        surface.split_right(center_right, 0.79, vec![DockTab::Inspector]);
+
+    dock
+}
+
 pub struct WorkspaceUi {
     pub dock_state: DockState<DockTab>,
     pub camera: OrbitCamera,
     pub editor: CodeEditorState,
+    pub tool_mode: ToolMode,
     pub show_pin_labels: bool,
     pub show_hitboxes: bool,
     pub search_assets: String,
+    pub search_pins: String,
     library_mode: LibraryMode,
+    diag_tab: DiagTab,
     category_filter: Option<ComponentCategory>,
     pub selected_component: Option<u64>,
     pub selected_board_pin: Option<u32>,
@@ -101,10 +121,13 @@ impl Default for WorkspaceUi {
             dock_state: create_default_dock_state(),
             camera: OrbitCamera::default(),
             editor: CodeEditorState::default(),
+            tool_mode: ToolMode::Select,
             show_pin_labels: true,
             show_hitboxes: false,
             search_assets: String::new(),
+            search_pins: String::new(),
             library_mode: LibraryMode::Components,
+            diag_tab: DiagTab::Serial,
             category_filter: None,
             selected_component: None,
             selected_board_pin: None,
@@ -115,7 +138,7 @@ impl Default for WorkspaceUi {
             dragging_comp_asset: None,
             wire_color_preset: [0.30, 0.68, 0.98],
             pulse_phase: 0.0,
-            status_message: "Ready - click any pin or perfboard hole to route a wire, or press Space to run.".to_string(),
+            status_message: "READY".to_string(),
         }
     }
 }
@@ -155,7 +178,7 @@ impl WorkspaceUi {
         {
             project.scene = prev;
             sim.solve_circuit(project, registry);
-            self.status_message = "Undo applied.".to_string();
+            self.status_message = "UNDO".to_string();
         }
         if !text_focused
             && redo_pressed
@@ -163,7 +186,7 @@ impl WorkspaceUi {
         {
             project.scene = next;
             sim.solve_circuit(project, registry);
-            self.status_message = "Redo applied.".to_string();
+            self.status_message = "REDO".to_string();
         }
 
         if text_focused {
@@ -173,15 +196,43 @@ impl WorkspaceUi {
         ctx.input(|i| {
             if i.key_pressed(Key::Space) {
                 sim.toggle_play(project, registry);
-                self.status_message = if sim.running {
-                    "Simulation running.".to_string()
-                } else {
-                    "Simulation paused.".to_string()
-                };
+                self.status_message = if sim.running { "SIM RUNNING" } else { "SIM PAUSED" }.to_string();
+            }
+            if i.key_pressed(Key::Period) {
+                sim.step_once(project, registry);
+                self.status_message = "SIM STEP +50ms".to_string();
+            }
+            if i.key_pressed(Key::V) {
+                self.tool_mode = ToolMode::Select;
+                self.pending_wire_start = None;
+                self.status_message = "TOOL: SELECT [V]".to_string();
+            }
+            if i.key_pressed(Key::W) {
+                self.tool_mode = ToolMode::Wire;
+                self.status_message = "TOOL: WIRE [W]".to_string();
+            }
+            if i.key_pressed(Key::H) {
+                self.show_hitboxes = !self.show_hitboxes;
+            }
+            if i.key_pressed(Key::L) {
+                self.show_pin_labels = !self.show_pin_labels;
+            }
+            if i.key_pressed(Key::Num7) {
+                self.camera.set_top_view();
+            }
+            if i.key_pressed(Key::Num1) {
+                self.camera.set_front_view();
+            }
+            if i.key_pressed(Key::Num3) {
+                self.camera.yaw = std::f32::consts::FRAC_PI_2;
+                self.camera.pitch = 0.22;
+            }
+            if i.key_pressed(Key::Num0) {
+                self.camera.reset_isometric();
             }
             if i.key_pressed(Key::Escape) {
                 self.clear_selection();
-                self.status_message = "Selection cleared.".to_string();
+                self.status_message = "DESELECT".to_string();
             }
             if i.key_pressed(Key::F) {
                 if let Some(cid) = self.selected_component
@@ -200,33 +251,16 @@ impl WorkspaceUi {
                 } else {
                     undo_stack.push(project.scene.clone());
                     self.grab_mode_component = Some(cid);
-                    self.status_message = "Move mode active (LMB to place, Esc to cancel).".to_string();
+                    self.status_message = "GRAB [G]: LMB COMMIT | ESC CANCEL".to_string();
                 }
             }
             if i.key_pressed(Key::R)
                 && let Some(cid) = self.selected_component
-                && let Some((comp_id, pos, next_rot, label)) = project
-                    .scene
-                    .components
-                    .iter()
-                    .find(|c| c.instance_id == cid)
-                    .map(|c| {
-                        (
-                            c.comp_id.clone(),
-                            c.position,
-                            (c.rotation_deg + 90.0) % 360.0,
-                            c.label.clone(),
-                        )
-                    })
             {
-                if can_place_component(&comp_id, pos, next_rot, Some(cid), project, registry) {
-                    undo_stack.push(project.scene.clone());
-                    if let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
-                        inst.rotation_deg = next_rot;
-                        self.status_message = format!("Rotated {label} to {next_rot:.0} deg.");
-                    }
-                } else {
-                    self.status_message = "Rotation blocked by hitbox collision.".to_string();
+                undo_stack.push(project.scene.clone());
+                if let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
+                    inst.rotation_deg = (inst.rotation_deg + 90.0) % 360.0;
+                    self.status_message = format!("ROTATE {} -> {:.0} DEG", inst.label, inst.rotation_deg);
                 }
             }
             if (i.key_pressed(Key::Delete) || i.key_pressed(Key::X))
@@ -235,10 +269,10 @@ impl WorkspaceUi {
                 undo_stack.push(project.scene.clone());
                 if let Some(cid) = self.selected_component.take() {
                     project.scene.remove_component(cid);
-                    self.status_message = "Component deleted.".to_string();
+                    self.status_message = "DELETED COMPONENT".to_string();
                 } else if let Some(wid) = self.selected_wire.take() {
                     project.scene.remove_wire(wid);
-                    self.status_message = "Wire deleted.".to_string();
+                    self.status_message = "DELETED NET WIRE".to_string();
                 }
             }
         });
@@ -310,17 +344,18 @@ impl TabViewer for TpcbTabViewer<'_> {
     }
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
-        tab.title().into()
+        RichText::new(tab.title()).monospace().size(10.0).into()
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {
         match *tab {
             DockTab::Library => self.ui_library(ui),
-            DockTab::PinList => self.ui_pin_list(ui),
+            DockTab::Outliner => self.ui_outliner(ui),
+            DockTab::PinMatrix => self.ui_pin_matrix(ui),
             DockTab::Viewport3D => self.ui_viewport_3d(ui),
             DockTab::Inspector => self.ui_inspector(ui),
             DockTab::CodeEditor => self.ui_code_editor(ui),
-            DockTab::SerialMonitor => self.ui_serial_monitor(ui),
+            DockTab::Diagnostics => self.ui_diagnostics(ui),
         }
     }
 }
@@ -328,12 +363,12 @@ impl TabViewer for TpcbTabViewer<'_> {
 impl TpcbTabViewer<'_> {
     fn ui_library(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Components, "Components");
-            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Boards, "Boards (5)");
+            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Components, "PARTS (14)");
+            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Boards, "MCU (5)");
         });
         ui.add(
             egui::TextEdit::singleline(&mut self.ws.search_assets)
-                .hint_text("Search library...")
+                .hint_text("Filter ID / name...")
                 .desired_width(f32::INFINITY),
         );
 
@@ -345,62 +380,46 @@ impl TpcbTabViewer<'_> {
                 .id_salt("lib_boards_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for board in self.registry.boards.values() {
-                        if !filter.is_empty() && !board.name.to_lowercase().contains(&filter) {
-                            continue;
-                        }
-                        let active = self.project.scene.board_id == board.id;
-                        let frame_fill = if active { theme::ACCENT_BLUE } else { Color32::from_rgb(0x26, 0x26, 0x29) };
-                        egui::Frame::NONE
-                            .fill(frame_fill)
-                            .corner_radius(4.0)
-                            .inner_margin(6.0)
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                let resp = ui.add(
-                                    egui::Label::new(RichText::new(&board.name).strong())
-                                        .sense(Sense::click()),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} | {:.1}V | {} pins",
-                                        board.vendor,
-                                        board.power.logic_v,
-                                        board.pins.len()
-                                    ))
-                                    .small()
-                                    .weak(),
-                                );
-                                if resp.clicked() && !active {
+                    Grid::new("mcu_lib_grid")
+                        .num_columns(3)
+                        .striped(true)
+                        .spacing([6.0, 3.0])
+                        .show(ui, |ui| {
+                            for board in self.registry.boards.values() {
+                                if !filter.is_empty() && !board.name.to_lowercase().contains(&filter) {
+                                    continue;
+                                }
+                                let active = self.project.scene.board_id == board.id;
+                                if ui.selectable_label(active, &board.name).clicked() && !active {
                                     self.undo_stack.push(self.project.scene.clone());
                                     self.project.scene.board_id = board.id.clone();
                                     self.project.scene.wires.clear();
                                     self.sim.reset(self.project, self.registry);
                                     self.ws.clear_selection();
-                                    self.ws.status_message = format!("Active board: {}", board.name);
+                                    self.ws.status_message = format!("MCU: {}", board.id);
                                 }
-                            });
-                        ui.add_space(4.0);
-                    }
+                                ui.monospace(format!("{:.1}V", board.power.logic_v));
+                                ui.monospace(format!("{}P", board.pins.len()));
+                                ui.end_row();
+                            }
+                        });
                 });
             return;
         }
 
-        // Category filter chips
         ui.horizontal_wrapped(|ui| {
-            if ui.selectable_label(self.ws.category_filter.is_none(), "All").clicked() {
+            if ui.selectable_label(self.ws.category_filter.is_none(), "ALL").clicked() {
                 self.ws.category_filter = None;
             }
-            for cat in [
-                ComponentCategory::Led,
-                ComponentCategory::Switch,
-                ComponentCategory::Display,
-                ComponentCategory::Sensor,
-                ComponentCategory::Actuator,
-                ComponentCategory::Passive,
+            for (cat, code) in [
+                (ComponentCategory::Led, "LED"),
+                (ComponentCategory::Switch, "SW"),
+                (ComponentCategory::Display, "DSP"),
+                (ComponentCategory::Sensor, "SNS"),
+                (ComponentCategory::Actuator, "ACT"),
+                (ComponentCategory::Passive, "PAS"),
             ] {
-                let sel = self.ws.category_filter == Some(cat);
-                if ui.selectable_label(sel, cat.display_name()).clicked() {
+                if ui.selectable_label(self.ws.category_filter == Some(cat), code).clicked() {
                     self.ws.category_filter = Some(cat);
                 }
             }
@@ -417,7 +436,10 @@ impl TpcbTabViewer<'_> {
                     {
                         continue;
                     }
-                    if !filter.is_empty() && !comp.name.to_lowercase().contains(&filter) {
+                    if !filter.is_empty()
+                        && !comp.name.to_lowercase().contains(&filter)
+                        && !comp.id.to_lowercase().contains(&filter)
+                    {
                         continue;
                     }
                     ui.horizontal(|ui| {
@@ -426,24 +448,24 @@ impl TpcbTabViewer<'_> {
                             (comp.sim.color[1] * 255.0) as u8,
                             (comp.sim.color[2] * 255.0) as u8,
                         );
-                        draw_status_dot(ui, swatch);
+                        draw_status_rect(ui, swatch);
 
                         let btn = ui.add(
-                            egui::Button::new(&comp.name)
-                                .min_size(Vec2::new(ui.available_width() - 28.0, 22.0))
+                            egui::Button::new(format!("{} ({}P)", comp.name, comp.pins.len()))
+                                .min_size(Vec2::new(ui.available_width() - 24.0, 18.0))
                                 .sense(Sense::click_and_drag()),
                         );
                         if btn.drag_started() {
                             self.ws.dragging_comp_asset = Some(comp.id.clone());
                         }
-                        if btn.double_clicked() || ui.small_button("+").on_hover_text("Place on perfboard").clicked() {
+                        if btn.double_clicked() || ui.small_button("+").clicked() {
                             if let Some(free_pos) = find_free_perfboard_slot(&comp.id, self.project, self.registry) {
                                 self.undo_stack.push(self.project.scene.clone());
                                 let id = self.project.scene.add_component(&comp.id, &comp.name, free_pos);
                                 self.ws.selected_component = Some(id);
-                                self.ws.status_message = format!("Placed {} (G = Move, R = Rotate).", comp.name);
+                                self.ws.status_message = format!("ADD {} (#{id})", comp.id);
                             } else {
-                                self.ws.status_message = "No free perfboard space - increase perfboard size.".to_string();
+                                self.ws.status_message = "NO FREE GRID SLOT".to_string();
                             }
                         }
                     });
@@ -451,64 +473,173 @@ impl TpcbTabViewer<'_> {
             });
     }
 
-    fn ui_pin_list(&mut self, ui: &mut Ui) {
-        if !self.pin_analysis.conflicts.is_empty() {
-            for conflict in &self.pin_analysis.conflicts {
-                ui.colored_label(theme::PIN_CONFLICT_RED, format!("[CONFLICT] {conflict}"));
-            }
-            ui.separator();
-        }
+    fn ui_outliner(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical()
+            .id_salt("outliner_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                theme::section_header(ui, "WORKBENCH ROOT");
+                ui.monospace(format!(
+                    "PERFBOARD {}x{} (2.54mm)",
+                    self.project.scene.perfboard_cols, self.project.scene.perfboard_rows
+                ));
+                ui.monospace(format!("MCU: {}", self.project.scene.board_id));
+
+                theme::section_header(
+                    ui,
+                    &format!("INSTANCES ({})", self.project.scene.components.len()),
+                );
+                let mut del_comp = None;
+                for inst in &self.project.scene.components {
+                    let hx = (inst.position[0] / PERFBOARD_PITCH).round() as i32;
+                    let hz = (inst.position[2] / PERFBOARD_PITCH).round() as i32;
+                    let sel = self.ws.selected_component == Some(inst.instance_id);
+                    ui.horizontal(|ui| {
+                        let resp = ui.selectable_label(
+                            sel,
+                            RichText::new(format!(
+                                "#{:<2} {:<14} [{hx:+},{hz:+}]",
+                                inst.instance_id, inst.label
+                            ))
+                            .monospace(),
+                        );
+                        if resp.clicked() {
+                            self.ws.selected_component = Some(inst.instance_id);
+                            self.ws.selected_board_pin = None;
+                            self.ws.selected_wire = None;
+                        }
+                        if resp.double_clicked() {
+                            self.ws.camera.focus_on(Vec3::from_array(inst.position), 0.052);
+                        }
+                        if ui.small_button("x").clicked() {
+                            del_comp = Some(inst.instance_id);
+                        }
+                    });
+                }
+                if let Some(cid) = del_comp {
+                    self.undo_stack.push(self.project.scene.clone());
+                    self.project.scene.remove_component(cid);
+                    if self.ws.selected_component == Some(cid) {
+                        self.ws.selected_component = None;
+                    }
+                }
+
+                theme::section_header(ui, &format!("NET WIRES ({})", self.project.scene.wires.len()));
+                let mut del_wire = None;
+                for w in &self.project.scene.wires {
+                    let sel = self.ws.selected_wire == Some(w.id);
+                    ui.horizontal(|ui| {
+                        let c32 = Color32::from_rgb(
+                            (w.color[0] * 255.0) as u8,
+                            (w.color[1] * 255.0) as u8,
+                            (w.color[2] * 255.0) as u8,
+                        );
+                        draw_status_rect(ui, c32);
+                        if ui
+                            .selectable_label(
+                                sel,
+                                RichText::new(format!(
+                                    "W#{:<2} {} -> {}",
+                                    w.id,
+                                    fmt_endpoint(&w.from),
+                                    fmt_endpoint(&w.to)
+                                ))
+                                .monospace(),
+                            )
+                            .clicked()
+                        {
+                            self.ws.selected_wire = Some(w.id);
+                            self.ws.selected_component = None;
+                        }
+                        if ui.small_button("x").clicked() {
+                            del_wire = Some(w.id);
+                        }
+                    });
+                }
+                if let Some(wid) = del_wire {
+                    self.undo_stack.push(self.project.scene.clone());
+                    self.project.scene.remove_wire(wid);
+                    if self.ws.selected_wire == Some(wid) {
+                        self.ws.selected_wire = None;
+                    }
+                }
+            });
+    }
+
+    fn ui_pin_matrix(&mut self, ui: &mut Ui) {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.ws.search_pins)
+                .hint_text("Filter pin / bus / ADC...")
+                .desired_width(f32::INFINITY),
+        );
+        ui.separator();
 
         let Some(board) = self.registry.board(&self.project.scene.board_id) else {
             return;
         };
-
-        ui.horizontal(|ui| {
-            draw_status_dot(ui, theme::PIN_FREE_GREEN);
-            ui.small("Free");
-            draw_status_dot(ui, theme::PIN_USED_BLUE);
-            ui.small("Used");
-            draw_status_dot(ui, theme::PIN_CONFLICT_RED);
-            ui.small("Conflict");
-        });
-        ui.separator();
+        let pfilter = self.ws.search_pins.to_lowercase();
 
         ScrollArea::vertical()
-            .id_salt("pin_list_scroll")
+            .id_salt("pin_matrix_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for pin in &board.pins {
-                    let status = self
-                        .pin_analysis
-                        .board_pins
-                        .get(&pin.id)
-                        .unwrap_or(&PinUsageStatus::Free);
+                Grid::new("pin_matrix_table")
+                    .num_columns(5)
+                    .striped(true)
+                    .spacing([6.0, 2.0])
+                    .show(ui, |ui| {
+                        ui.monospace(RichText::new("ST").weak());
+                        ui.monospace(RichText::new("PIN").weak());
+                        ui.monospace(RichText::new("ID").weak());
+                        ui.monospace(RichText::new("VOLT").weak());
+                        ui.monospace(RichText::new("NET").weak());
+                        ui.end_row();
 
-                    let (dot_col, badge) = match status {
-                        PinUsageStatus::Free => (theme::PIN_FREE_GREEN, "FREE"),
-                        PinUsageStatus::Used(_) => (theme::PIN_USED_BLUE, "USED"),
-                        PinUsageStatus::Power => (theme::PIN_POWER_ORANGE, "PWR"),
-                        PinUsageStatus::Ground => (Color32::from_rgb(150, 155, 165), "GND"),
-                        PinUsageStatus::Conflict(_) => (theme::PIN_CONFLICT_RED, "ERR"),
-                    };
-
-                    let sim_high = self.sim.pin_states.get(&pin.id).is_some_and(|s| s.level > 0.5);
-                    let selected = self.ws.selected_board_pin == Some(pin.id);
-                    ui.horizontal(|ui| {
-                        draw_status_dot(ui, dot_col);
-                        let resp = ui.selectable_label(selected, format!("{:<7} [{badge}]", pin.name));
-                        if sim_high {
-                            ui.colored_label(Color32::from_rgb(110, 250, 165), "HIGH");
-                        }
-                        if resp.clicked() {
-                            self.ws.selected_board_pin = Some(pin.id);
-                            self.ws.selected_component = None;
-                            if let Some(a) = board.pin_anchor(pin) {
-                                self.ws.camera.focus_on(a.position(), 0.052);
+                        for pin in &board.pins {
+                            if !pfilter.is_empty()
+                                && !pin.name.to_lowercase().contains(&pfilter)
+                                && !pin.functions.iter().any(|f| f.to_lowercase().contains(&pfilter))
+                            {
+                                continue;
                             }
+
+                            let status = self
+                                .pin_analysis
+                                .board_pins
+                                .get(&pin.id)
+                                .unwrap_or(&PinUsageStatus::Free);
+
+                            let (dot_col, net_code) = match status {
+                                PinUsageStatus::Free => (theme::PIN_FREE_GREEN, "FREE"),
+                                PinUsageStatus::Used(n) => (theme::PIN_USED_BLUE, if *n > 1 { "MULTI" } else { "USED" }),
+                                PinUsageStatus::Power => (theme::PIN_POWER_ORANGE, "PWR"),
+                                PinUsageStatus::Ground => (Color32::from_rgb(145, 150, 160), "GND"),
+                                PinUsageStatus::Conflict(_) => (theme::PIN_CONFLICT_RED, "ERR!"),
+                            };
+
+                            let lvl = self
+                                .sim
+                                .pin_states
+                                .get(&pin.id)
+                                .map(|s| s.level * board.power.logic_v)
+                                .unwrap_or_else(|| pin.voltage.unwrap_or(0.0));
+
+                            draw_status_rect(ui, dot_col);
+                            let selected = self.ws.selected_board_pin == Some(pin.id);
+                            let resp = ui.selectable_label(selected, RichText::new(&pin.name).monospace());
+                            if resp.clicked() {
+                                self.ws.selected_board_pin = Some(pin.id);
+                                self.ws.selected_component = None;
+                                if let Some(a) = board.pin_anchor(pin) {
+                                    self.ws.camera.focus_on(a.position(), 0.050);
+                                }
+                            }
+                            ui.monospace(format!("{:>3}", pin.id));
+                            ui.monospace(format!("{lvl:>4.2}V"));
+                            ui.colored_label(dot_col, RichText::new(net_code).monospace().size(9.8));
+                            ui.end_row();
                         }
                     });
-                }
             });
     }
 
@@ -518,28 +649,34 @@ impl TpcbTabViewer<'_> {
         let half_x = self.project.scene.perfboard_half_x();
         let half_z = self.project.scene.perfboard_half_z();
 
-        // Compact Viewport Tool Strip
+        // Compact Power-User Viewport Header Strip
         ui.horizontal(|ui| {
-            if ui.small_button("Iso").clicked() {
+            ui.selectable_value(&mut self.ws.tool_mode, ToolMode::Select, "[V] SEL");
+            ui.selectable_value(&mut self.ws.tool_mode, ToolMode::Wire, "[W] WIRE");
+            ui.separator();
+            if ui.small_button("[0] ISO").clicked() {
                 self.ws.camera.reset_isometric();
             }
-            if ui.small_button("Top").clicked() {
+            if ui.small_button("[7] TOP").clicked() {
                 self.ws.camera.set_top_view();
             }
-            if ui.small_button("Front").clicked() {
+            if ui.small_button("[1] FRNT").clicked() {
                 self.ws.camera.set_front_view();
             }
+            if ui.small_button("[3] SIDE").clicked() {
+                self.ws.camera.yaw = std::f32::consts::FRAC_PI_2;
+                self.ws.camera.pitch = 0.22;
+            }
             ui.separator();
-            ui.checkbox(&mut self.ws.show_pin_labels, "Labels");
-            ui.checkbox(&mut self.ws.show_hitboxes, "Hitboxes");
+            ui.toggle_value(&mut self.ws.show_pin_labels, "LBL [L]");
+            ui.toggle_value(&mut self.ws.show_hitboxes, "AABB [H]");
             ui.separator();
-            ui.small("Wire:");
             for (name, rgb) in [
-                ("Red", [0.95, 0.24, 0.24]),
-                ("Blue", [0.28, 0.62, 0.98]),
-                ("Green", [0.26, 0.85, 0.44]),
-                ("Yellow", [0.96, 0.80, 0.22]),
-                ("Black", [0.22, 0.22, 0.26]),
+                ("RED", [0.95, 0.24, 0.24]),
+                ("BLU", [0.28, 0.62, 0.98]),
+                ("GRN", [0.26, 0.85, 0.44]),
+                ("YLW", [0.96, 0.80, 0.22]),
+                ("BLK", [0.22, 0.22, 0.26]),
             ] {
                 let c32 = Color32::from_rgb(
                     (rgb[0] * 255.0) as u8,
@@ -547,8 +684,8 @@ impl TpcbTabViewer<'_> {
                     (rgb[2] * 255.0) as u8,
                 );
                 let active = self.ws.wire_color_preset == rgb;
-                let btn = egui::Button::new(if active { "x" } else { " " })
-                    .min_size(Vec2::splat(16.0))
+                let btn = egui::Button::new(if active { "*" } else { " " })
+                    .min_size(Vec2::new(15.0, 15.0))
                     .fill(c32);
                 if ui.add(btn).on_hover_text(name).clicked() {
                     self.ws.wire_color_preset = rgb;
@@ -556,10 +693,7 @@ impl TpcbTabViewer<'_> {
             }
             if self.ws.pending_wire_start.is_some() {
                 ui.separator();
-                ui.colored_label(
-                    Color32::from_rgb(255, 215, 75),
-                    "Wire active: click target pin or hole (Esc to cancel)",
-                );
+                ui.colored_label(Color32::from_rgb(255, 210, 70), "NET ROUTING ACTIVE [ESC CANCEL]");
             }
         });
 
@@ -567,7 +701,6 @@ impl TpcbTabViewer<'_> {
         let (rect, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
         let aspect = (rect.width() / rect.height()).max(0.1);
 
-        // Camera controls: RMB Orbit, MMB Pan, Scroll Zoom
         if response.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll.abs() > 0.1 {
@@ -601,7 +734,6 @@ impl TpcbTabViewer<'_> {
             cursor_plane_hit = ray_plane_y(ray_orig, ray_dir, 0.0);
             self.ws.hovered_target = pick_scene(ray_orig, ray_dir, self.project, self.registry);
 
-            // Grab-Move (`G`) with 3D hitbox collision
             if let Some(grab_id) = self.ws.grab_mode_component
                 && let Some(hit) = cursor_plane_hit
                 && let Some((cid, rot_deg)) = self
@@ -620,7 +752,6 @@ impl TpcbTabViewer<'_> {
                 }
             }
 
-            // Drag & Drop new component onto perfboard with hitbox collision
             if let Some(comp_id) = self.ws.dragging_comp_asset.clone()
                 && ui.input(|i| i.pointer.any_released())
                 && let Some(hit) = cursor_plane_hit
@@ -631,23 +762,24 @@ impl TpcbTabViewer<'_> {
                         self.undo_stack.push(self.project.scene.clone());
                         let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
                         self.ws.selected_component = Some(new_id);
-                        self.ws.status_message = format!("Placed {} on perfboard.", def.name);
+                        self.ws.status_message = format!("PLACED {} (#{new_id})", def.id);
                     } else {
-                        self.ws.status_message = "Blocked by hitbox collision.".to_string();
+                        self.ws.status_message = "AABB COLLISION BLOCKED".to_string();
                     }
                 }
                 self.ws.dragging_comp_asset = None;
             }
         }
 
-        // LMB Drag moves component directly with 3D hitbox check
         if response.drag_started_by(PointerButton::Primary)
+            && self.ws.tool_mode == ToolMode::Select
             && let Some(PickTarget::ComponentBody { instance_id, .. }) = &self.ws.hovered_target
         {
             self.undo_stack.push(self.project.scene.clone());
             self.ws.selected_component = Some(*instance_id);
         }
         if response.dragged_by(PointerButton::Primary)
+            && self.ws.tool_mode == ToolMode::Select
             && self.ws.pending_wire_start.is_none()
             && let Some(sel_id) = self.ws.selected_component
             && let Some(hit) = cursor_plane_hit
@@ -668,11 +800,10 @@ impl TpcbTabViewer<'_> {
             }
         }
 
-        // Primary Click: Pin wiring, Component selection/button toggle, Wire selection, OR direct 1-click interactive perfboard hole wiring!
         if response.clicked_by(PointerButton::Primary) {
             if self.ws.grab_mode_component.is_some() {
                 self.ws.grab_mode_component = None;
-                self.ws.status_message = "Position committed.".to_string();
+                self.ws.status_message = "COMMIT TRANSFORM".to_string();
             } else if let Some(target) = self.ws.hovered_target.clone() {
                 if let Some(ep) = target.as_wire_endpoint() {
                     if let Some(start_ep) = self.ws.pending_wire_start.take() {
@@ -681,7 +812,7 @@ impl TpcbTabViewer<'_> {
                             if let Some(wid) = self.project.scene.add_wire(start_ep, ep, self.ws.wire_color_preset) {
                                 self.ws.selected_wire = Some(wid);
                                 self.sim.solve_circuit(self.project, self.registry);
-                                self.ws.status_message = "Wire connected.".to_string();
+                                self.ws.status_message = format!("NET WIRE #{wid} CREATED");
                             }
                         }
                     } else {
@@ -689,7 +820,7 @@ impl TpcbTabViewer<'_> {
                             self.ws.selected_board_pin = Some(pin_id);
                         }
                         self.ws.pending_wire_start = Some(ep);
-                        self.ws.status_message = "Start pin selected - click target pin or perfboard hole.".to_string();
+                        self.ws.status_message = "SELECT TARGET PIN OR HOLE".to_string();
                     }
                 } else if let PickTarget::ComponentBody { instance_id, .. } = target {
                     self.ws.selected_component = Some(instance_id);
@@ -705,31 +836,45 @@ impl TpcbTabViewer<'_> {
                     self.ws.selected_wire = Some(wire_id);
                     self.ws.selected_component = None;
                     self.ws.selected_board_pin = None;
-                    self.ws.status_message = format!("Wire #{wire_id} selected (Del to delete).");
+                    self.ws.status_message = format!("SELECTED NET WIRE #{wire_id}");
                 }
             } else if let Some(hit) = cursor_plane_hit
                 && hit.x.abs() <= half_x
                 && hit.z.abs() <= half_z
+                && (self.ws.tool_mode == ToolMode::Wire || self.ws.pending_wire_start.is_some() || shift_held)
             {
-                // Every perfboard hole is directly clickable for wiring if unobstructed!
                 let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
                 let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
                 if !can_place_wire_endpoint(&hole_ep, self.project, self.registry) {
-                    self.ws.status_message = format!("Perfboard hole ({hx:+}, {hz:+}) blocked by hitbox collision.");
+                    self.ws.status_message = "HOLE OCCUPIED BY HITBOX".to_string();
                 } else if let Some(start_ep) = self.ws.pending_wire_start.take() {
                     if start_ep != hole_ep {
                         self.undo_stack.push(self.project.scene.clone());
                         if let Some(wid) = self.project.scene.add_wire(start_ep, hole_ep, self.ws.wire_color_preset) {
                             self.ws.selected_wire = Some(wid);
                             self.sim.solve_circuit(self.project, self.registry);
-                            self.ws.status_message = format!("Wire plugged into perfboard hole ({hx:+}, {hz:+}).");
+                            self.ws.status_message = format!("NET WIRE #{wid} -> HOLE [{hx:+},{hz:+}]");
                         }
                     }
                 } else {
                     self.ws.pending_wire_start = Some(hole_ep);
-                    self.ws.selected_component = None;
-                    self.ws.selected_board_pin = None;
-                    self.ws.status_message = format!("Perfboard hole ({hx:+}, {hz:+}) selected - click target pin or hole.");
+                    self.ws.status_message = format!("START HOLE [{hx:+},{hz:+}] -> SELECT TARGET");
+                }
+            } else if let Some(hit) = cursor_plane_hit
+                && hit.x.abs() <= half_x
+                && hit.z.abs() <= half_z
+            {
+                if self.ws.selected_component.is_some() || self.ws.selected_board_pin.is_some() || self.ws.selected_wire.is_some() {
+                    self.ws.clear_selection();
+                } else {
+                    let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
+                    let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                    if can_place_wire_endpoint(&hole_ep, self.project, self.registry) {
+                        self.ws.pending_wire_start = Some(hole_ep);
+                        self.ws.status_message = format!("START HOLE [{hx:+},{hz:+}] -> SELECT TARGET");
+                    } else {
+                        self.ws.status_message = "HOLE OCCUPIED BY HITBOX".to_string();
+                    }
                 }
             } else {
                 self.ws.clear_selection();
@@ -767,21 +912,23 @@ impl TpcbTabViewer<'_> {
         }
 
         let painter = ui.painter_at(rect);
+
+        // 3D Projected Pin Labels (compact 8.8pt CAD monospace)
         if self.ws.show_pin_labels
             && let Some(board) = self.registry.board(&self.project.scene.board_id)
         {
             for pin in &board.pins {
                 if let Some(anchor) = board.pin_anchor(pin)
                     && let Some((uv, dist)) = self.ws.camera.project_to_uv(anchor.position() + Vec3::Y * 0.0014, aspect)
-                    && dist < 0.16
+                    && dist < 0.145
                 {
                     let sp = Pos2::new(rect.min.x + uv.x * rect.width(), rect.min.y + uv.y * rect.height());
                     painter.text(
                         sp,
                         Align2::CENTER_BOTTOM,
                         &pin.name,
-                        FontId::monospace(9.5),
-                        Color32::from_rgba_unmultiplied(230, 236, 245, 210),
+                        FontId::monospace(8.8),
+                        Color32::from_rgba_unmultiplied(218, 226, 238, 200),
                     );
                 }
             }
@@ -793,27 +940,38 @@ impl TpcbTabViewer<'_> {
                 && let Some((uv, _)) = self.ws.camera.project_to_uv(Vec3::from_array(inst.position) + Vec3::Y * 0.015, aspect)
             {
                 let sp = Pos2::new(rect.min.x + uv.x * rect.width(), rect.min.y + uv.y * rect.height());
-                painter.text(sp, Align2::CENTER_BOTTOM, badge, FontId::monospace(11.0), Color32::from_rgb(130, 250, 175));
+                painter.text(sp, Align2::CENTER_BOTTOM, badge, FontId::monospace(9.8), Color32::from_rgb(120, 245, 168));
             }
         }
 
-        let hole_hint = cursor_plane_hit
+        // Blender-style 3D Orientation Axis Gizmo in top-right of viewport
+        paint_3d_axis_gizmo(&painter, rect, &self.ws.camera);
+
+        // Crisp CAD telemetry strip in bottom-left of viewport
+        let grid_str = cursor_plane_hit
             .filter(|h| h.x.abs() <= half_x && h.z.abs() <= half_z)
             .map(|h| {
                 let (hx, hz) = snap_perfboard_hole_coords(h, cols, rows);
-                format!("Hole [{hx:+}, {hz:+}] ({cols}x{rows})  |  ")
+                format!("PAD [{hx:+03},{hz:+03}] ({:.1},{:.1}mm)", hx as f32 * 2.54, hz as f32 * 2.54)
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| "PAD [---,---]".to_string());
+        let tool_str = match self.ws.tool_mode {
+            ToolMode::Select => "SELECT",
+            ToolMode::Wire => "WIRE",
+        };
         painter.text(
-            rect.left_bottom() + Vec2::new(10.0, -8.0),
+            rect.left_bottom() + Vec2::new(8.0, -6.0),
             Align2::LEFT_BOTTOM,
-            format!("{hole_hint}RMB: Orbit | MMB: Pan | Scroll: Zoom | LMB Pin/Hole: Wire | G/R/Del"),
-            FontId::monospace(11.0),
-            Color32::from_rgba_unmultiplied(195, 202, 215, 205),
+            format!(
+                "{grid_str}  |  GRID {cols}x{rows} (2.54mm)  |  CAM {:.0}mm  |  MODE: {tool_str}",
+                self.ws.camera.distance * 1000.0
+            ),
+            FontId::monospace(9.8),
+            Color32::from_rgba_unmultiplied(178, 186, 200, 215),
         );
 
         if self.ws.dragging_comp_asset.is_some() {
-            painter.rect_stroke(rect.shrink(2.0), 4.0, Stroke::new(2.0, theme::ACCENT_HOVER), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect.shrink(1.0), 2.0, Stroke::new(1.5, theme::ACCENT_HOVER), egui::StrokeKind::Inside);
         }
 
         if let Some(target) = &self.ws.hovered_target {
@@ -824,9 +982,8 @@ impl TpcbTabViewer<'_> {
                     {
                         let lvl = self.sim.pin_states.get(pin_id).map(|s| s.level * board.power.logic_v).unwrap_or(0.0);
                         response.on_hover_ui_at_pointer(|ui| {
-                            ui.strong(format!("{} (ID {})", pin.name, pin.id));
-                            ui.label(format!("Functions: {}", pin.functions.join(", ")));
-                            ui.label(format!("Voltage: {lvl:.2} V"));
+                            ui.monospace(format!("{} [ID {}] | {:.2}V", pin.name, pin.id, lvl));
+                            ui.small(pin.functions.join(" / "));
                         });
                     }
                 }
@@ -836,24 +993,28 @@ impl TpcbTabViewer<'_> {
                         && let Some(cp) = def.find_pin(pin_id)
                     {
                         response.on_hover_ui_at_pointer(|ui| {
-                            ui.strong(format!("{} : {}", inst.label, cp.name));
-                            ui.small("Click to connect wire");
+                            ui.monospace(format!("{} :: {}", inst.label, cp.name));
                         });
                     }
                 }
                 PickTarget::ComponentBody { instance_id, .. } => {
                     if let Some(inst) = self.project.scene.components.iter().find(|c| c.instance_id == *instance_id) {
                         response.on_hover_ui_at_pointer(|ui| {
-                            ui.strong(&inst.label);
-                            ui.small("Drag to move | R = 90 deg | Del = delete");
+                            ui.monospace(format!("#{} {} ({})", inst.instance_id, inst.label, inst.comp_id));
                         });
                     }
                 }
                 PickTarget::Wire { wire_id, .. } => {
-                    response.on_hover_ui_at_pointer(|ui| {
-                        ui.strong(format!("Jumper Wire #{wire_id}"));
-                        ui.small("Click to select | Del = delete");
-                    });
+                    if let Some(wire) = self.project.scene.wires.iter().find(|w| w.id == *wire_id) {
+                        response.on_hover_ui_at_pointer(|ui| {
+                            ui.monospace(format!(
+                                "NET WIRE #{} [{} -> {}]",
+                                wire.id,
+                                fmt_endpoint(&wire.from),
+                                fmt_endpoint(&wire.to)
+                            ));
+                        });
+                    }
                 }
             }
         }
@@ -864,81 +1025,90 @@ impl TpcbTabViewer<'_> {
             .id_salt("inspector_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                // 1. Selected Component Inspector
+                // 1. Component Property Table
                 if let Some(cid) = self.ws.selected_component {
                     let mut delete_req = false;
-                    let mut cand_pos: Option<[f32; 3]> = None;
-                    let mut cand_rot: Option<f32> = None;
-                    let mut comp_id_owned = String::new();
-                    let mut cur_pos = [0.0_f32; 3];
-                    let mut cur_rot = 0.0_f32;
-
                     if let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
-                        ui.heading(&inst.label);
-                        ui.label(RichText::new(format!("Type: {}", inst.comp_id)).weak());
-                        ui.separator();
+                        theme::section_header(ui, &format!("INSTANCE #{} PROPERTIES", inst.instance_id));
 
-                        ui.horizontal(|ui| {
-                            ui.label("Label:");
-                            ui.text_edit_singleline(&mut inst.label);
-                        });
+                        Grid::new("comp_prop_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([8.0, 3.0])
+                            .show(ui, |ui| {
+                                ui.label("Part ID");
+                                ui.monospace(&inst.comp_id);
+                                ui.end_row();
 
-                        let mut hx = (inst.position[0] / PERFBOARD_PITCH).round() as i32;
-                        let mut hz = (inst.position[2] / PERFBOARD_PITCH).round() as i32;
-                        comp_id_owned = inst.comp_id.clone();
-                        cur_pos = inst.position;
-                        cur_rot = inst.rotation_deg;
-                        ui.horizontal(|ui| {
-                            ui.label("Hole X:");
-                            if ui.add(egui::DragValue::new(&mut hx).speed(1)).changed() {
-                                cand_pos = Some([hx as f32 * PERFBOARD_PITCH, 0.0, cur_pos[2]]);
-                            }
-                            ui.label("Z:");
-                            if ui.add(egui::DragValue::new(&mut hz).speed(1)).changed() {
-                                cand_pos = Some([cur_pos[0], 0.0, hz as f32 * PERFBOARD_PITCH]);
-                            }
-                        });
-                        let mut rot_edit = cur_rot;
-                        ui.horizontal(|ui| {
-                            ui.label("Rotation:");
-                            if ui.add(egui::DragValue::new(&mut rot_edit).speed(15.0).range(0.0..=360.0).suffix(" deg")).changed() {
-                                cand_rot = Some(rot_edit);
-                            }
-                        });
+                                ui.label("Designator");
+                                ui.text_edit_singleline(&mut inst.label);
+                                ui.end_row();
+
+                                let mut hx = (inst.position[0] / PERFBOARD_PITCH).round() as i32;
+                                let mut hz = (inst.position[2] / PERFBOARD_PITCH).round() as i32;
+                                ui.label("Grid Pad (X, Z)");
+                                ui.horizontal(|ui| {
+                                    if ui.add(egui::DragValue::new(&mut hx).speed(1).prefix("X:")).changed() {
+                                        inst.position[0] = hx as f32 * PERFBOARD_PITCH;
+                                    }
+                                    if ui.add(egui::DragValue::new(&mut hz).speed(1).prefix("Z:")).changed() {
+                                        inst.position[2] = hz as f32 * PERFBOARD_PITCH;
+                                    }
+                                });
+                                ui.end_row();
+
+                                ui.label("World (mm)");
+                                ui.monospace(format!(
+                                    "{:.2}, {:.2}",
+                                    inst.position[0] * 1000.0,
+                                    inst.position[2] * 1000.0
+                                ));
+                                ui.end_row();
+
+                                ui.label("Orientation");
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::DragValue::new(&mut inst.rotation_deg).speed(15.0).range(0.0..=360.0).suffix(" deg"));
+                                    if ui.small_button("+90").clicked() {
+                                        inst.rotation_deg = (inst.rotation_deg + 90.0) % 360.0;
+                                    }
+                                });
+                                ui.end_row();
+                            });
 
                         if let Some(def) = self.registry.component(&inst.comp_id) {
-                            ui.separator();
-                            ui.strong("Simulation");
-                            ui.label(format!("Model: {:?}", def.sim.kind));
+                            theme::section_header(ui, "ELECTRICAL / SIM");
+                            Grid::new("comp_sim_grid")
+                                .num_columns(2)
+                                .striped(true)
+                                .spacing([8.0, 3.0])
+                                .show(ui, |ui| {
+                                    ui.label("Sim Model");
+                                    ui.monospace(format!("{:?}", def.sim.kind));
+                                    ui.end_row();
+
+                                    ui.label("Vf / If");
+                                    ui.monospace(format!("{:.1}V / {:.0}mA", def.sim.forward_voltage, def.sim.forward_current_ma));
+                                    ui.end_row();
+
+                                    if let Some(r_ohm) = def.sim.resistance_ohm {
+                                        ui.label("Resistance");
+                                        ui.monospace(format!("{r_ohm:.0} Ohm"));
+                                        ui.end_row();
+                                    }
+                                });
+
                             if def.sim.kind == SimType::Button {
                                 ui.add_space(4.0);
-                                let lbl = if inst.pressed { "State: PRESSED (Release)" } else { "State: RELEASED (Press)" };
+                                let lbl = if inst.pressed { "ACTUATOR: CLOSED [CLICK TO OPEN]" } else { "ACTUATOR: OPEN [CLICK TO CLOSE]" };
                                 if ui.button(lbl).clicked() {
                                     inst.pressed = !inst.pressed;
                                 }
                             }
                         }
 
-                        ui.add_space(8.0);
-                        if ui.button(RichText::new("Delete Component").color(theme::PIN_CONFLICT_RED)).clicked() {
+                        ui.add_space(6.0);
+                        if ui.button(RichText::new("DELETE INSTANCE [DEL]").color(theme::PIN_CONFLICT_RED)).clicked() {
                             delete_req = true;
-                        }
-                    }
-                    if let Some(new_pos) = cand_pos {
-                        if can_place_component(&comp_id_owned, new_pos, cur_rot, Some(cid), self.project, self.registry)
-                            && let Some(inst_mut) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid)
-                        {
-                            inst_mut.position = new_pos;
-                        } else {
-                            self.ws.status_message = "Move blocked by hitbox collision.".to_string();
-                        }
-                    } else if let Some(new_rot) = cand_rot {
-                        if can_place_component(&comp_id_owned, cur_pos, new_rot, Some(cid), self.project, self.registry)
-                            && let Some(inst_mut) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid)
-                        {
-                            inst_mut.rotation_deg = new_rot;
-                        } else {
-                            self.ws.status_message = "Rotation blocked by hitbox collision.".to_string();
                         }
                     }
                     if delete_req {
@@ -949,95 +1119,191 @@ impl TpcbTabViewer<'_> {
                     return;
                 }
 
-                // 2. Selected Board Pin Inspector
+                // 2. Pin Property Table
                 if let Some(pid) = self.ws.selected_board_pin
                     && let Some(board) = self.registry.board(&self.project.scene.board_id)
                     && let Some(pin) = board.find_pin(pid)
                 {
-                    ui.heading(&pin.name);
-                    ui.label(format!("Pin ID: {}", pin.id));
-                    ui.label(format!("Kind: {:?}", pin.kind));
-                    ui.label(format!("Functions: {}", pin.functions.join(", ")));
-                    if let Some(ps) = self.sim.pin_states.get(&pid) {
-                        ui.separator();
-                        ui.strong("Live Telemetry");
-                        ui.label(format!("Mode: {:?}", ps.mode));
-                        ui.label(format!("Voltage: {:.2} V ({:.0}%)", ps.level * board.power.logic_v, ps.level * 100.0));
-                    }
+                    theme::section_header(ui, &format!("MCU PIN :: {}", pin.name));
+                    Grid::new("pin_prop_grid")
+                        .num_columns(2)
+                        .striped(true)
+                        .spacing([8.0, 3.0])
+                        .show(ui, |ui| {
+                            ui.label("Numeric ID");
+                            ui.monospace(pin.id.to_string());
+                            ui.end_row();
+
+                            ui.label("Class");
+                            ui.monospace(format!("{:?}", pin.kind));
+                            ui.end_row();
+
+                            ui.label("Mux / Alt");
+                            ui.monospace(pin.functions.join(", "));
+                            ui.end_row();
+
+                            if let Some(bus) = &pin.bus {
+                                ui.label("Bus");
+                                ui.monospace(bus);
+                                ui.end_row();
+                            }
+
+                            if let Some(ps) = self.sim.pin_states.get(&pid) {
+                                ui.label("IO Direction");
+                                ui.monospace(format!("{:?}", ps.mode));
+                                ui.end_row();
+
+                                ui.label("Live Level");
+                                ui.monospace(format!(
+                                    "{:.2} V ({:.0}%)",
+                                    ps.level * board.power.logic_v,
+                                    ps.level * 100.0
+                                ));
+                                ui.end_row();
+                            }
+                        });
                     return;
                 }
 
-                // 3. Default Workbench & Custom Perfboard Size Inspector
-                ui.heading("Perfboard Setup");
-                ui.horizontal(|ui| {
-                    ui.label("Cols:");
-                    ui.add(egui::Slider::new(&mut self.project.scene.perfboard_cols, 20..=100));
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Rows:");
-                    ui.add(egui::Slider::new(&mut self.project.scene.perfboard_rows, 16..=80));
-                });
-                let w_mm = self.project.scene.perfboard_cols as f32 * 2.54;
-                let h_mm = self.project.scene.perfboard_rows as f32 * 2.54;
-                ui.label(RichText::new(format!("Size: {w_mm:.1} x {h_mm:.1} mm (2.54mm pitch)")).small().weak());
-                ui.horizontal(|ui| {
-                    if ui.small_button("30x20").clicked() {
-                        self.project.scene.perfboard_cols = 30;
-                        self.project.scene.perfboard_rows = 20;
-                    }
-                    if ui.small_button("50x36").clicked() {
-                        self.project.scene.perfboard_cols = 50;
-                        self.project.scene.perfboard_rows = 36;
-                    }
-                    if ui.small_button("70x50").clicked() {
-                        self.project.scene.perfboard_cols = 70;
-                        self.project.scene.perfboard_rows = 50;
-                    }
-                });
+                // 3. Workbench, Perfboard Matrix & MCU Spec Tables
+                theme::section_header(ui, "PERFBOARD MATRIX (2.54MM)");
+                Grid::new("perfboard_prop_grid")
+                    .num_columns(2)
+                    .striped(true)
+                    .spacing([8.0, 3.0])
+                    .show(ui, |ui| {
+                        ui.label("Columns (X)");
+                        ui.add(egui::Slider::new(&mut self.project.scene.perfboard_cols, 20..=100));
+                        ui.end_row();
 
-                ui.separator();
-                ui.heading("Project");
-                ui.horizontal(|ui| {
-                    ui.label("Name:");
-                    ui.text_edit_singleline(&mut self.project.manifest.name);
-                });
-                if let Some(b) = self.registry.board(&self.project.scene.board_id) {
-                    ui.label(format!("Board: {}", b.name));
-                    ui.label(format!("Logic: {:.1} V | Max {} mA", b.power.logic_v, b.power.max_ma));
-                }
-                ui.label(format!("Components: {} | Wires: {}", self.project.scene.components.len(), self.project.scene.wires.len()));
+                        ui.label("Rows (Z)");
+                        ui.add(egui::Slider::new(&mut self.project.scene.perfboard_rows, 16..=80));
+                        ui.end_row();
 
-                if !self.project.scene.wires.is_empty() {
-                    ui.separator();
-                    ui.strong("Wires");
-                    let mut remove_wid = None;
-                    for w in &self.project.scene.wires {
-                        ui.horizontal(|ui| {
-                            let sel = self.ws.selected_wire == Some(w.id);
-                            if ui.selectable_label(sel, format!("Wire #{}", w.id)).clicked() {
-                                self.ws.selected_wire = Some(w.id);
-                            }
-                            if ui.small_button("x").clicked() {
-                                remove_wid = Some(w.id);
-                            }
-                        });
-                    }
-                    if let Some(wid) = remove_wid {
-                        self.undo_stack.push(self.project.scene.clone());
-                        self.project.scene.remove_wire(wid);
-                        if self.ws.selected_wire == Some(wid) {
-                            self.ws.selected_wire = None;
+                        let w_mm = self.project.scene.perfboard_cols as f32 * 2.54;
+                        let h_mm = self.project.scene.perfboard_rows as f32 * 2.54;
+                        ui.label("Physical Dim");
+                        ui.monospace(format!("{w_mm:.1} x {h_mm:.1} mm"));
+                        ui.end_row();
+
+                        ui.label("Total Pads");
+                        ui.monospace(format!(
+                            "{}",
+                            self.project.scene.perfboard_cols * self.project.scene.perfboard_rows
+                        ));
+                        ui.end_row();
+                    });
+
+                ui.horizontal(|ui| {
+                    for (lbl, c, r) in [("30x20", 30, 20), ("50x36", 50, 36), ("70x50", 70, 50), ("90x64", 90, 64)] {
+                        if ui.small_button(lbl).clicked() {
+                            self.project.scene.perfboard_cols = c;
+                            self.project.scene.perfboard_rows = r;
                         }
                     }
+                });
+
+                theme::section_header(ui, "ACTIVE MCU SPECIFICATION");
+                if let Some(b) = self.registry.board(&self.project.scene.board_id) {
+                    let has_glb = self.registry.board_glb_overrides.contains_key(&b.id);
+                    Grid::new("mcu_spec_grid")
+                        .num_columns(2)
+                        .striped(true)
+                        .spacing([8.0, 3.0])
+                        .show(ui, |ui| {
+                            ui.label("Project");
+                            ui.text_edit_singleline(&mut self.project.manifest.name);
+                            ui.end_row();
+
+                            ui.label("Board");
+                            ui.monospace(&b.name);
+                            ui.end_row();
+
+                            ui.label("Vendor");
+                            ui.monospace(&b.vendor);
+                            ui.end_row();
+
+                            ui.label("Logic / Imax");
+                            ui.monospace(format!("{:.1}V / {}mA", b.power.logic_v, b.power.max_ma));
+                            ui.end_row();
+
+                            ui.label("3D Geometry");
+                            ui.monospace(if has_glb { "CUSTOM .GLB" } else { "PROCEDURAL + 1K SILK" });
+                            ui.end_row();
+                        });
                 }
             });
     }
 
-    fn ui_serial_monitor(&mut self, ui: &mut Ui) {
-        let mut clear = false;
-        self.ws.editor.show_serial_monitor(ui, &self.sim.serial_log, &mut clear);
-        if clear {
-            self.sim.serial_log.clear();
+    fn ui_diagnostics(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.ws.diag_tab, DiagTab::Serial, "SERIAL MONITOR");
+            let err_cnt = self.pin_analysis.conflicts.len();
+            let erc_lbl = if err_cnt == 0 {
+                "ERC / POWER [OK]".to_string()
+            } else {
+                format!("ERC / POWER [{err_cnt} ERR]")
+            };
+            ui.selectable_value(&mut self.ws.diag_tab, DiagTab::Erc, erc_lbl);
+        });
+        ui.separator();
+
+        match self.ws.diag_tab {
+            DiagTab::Serial => {
+                let mut clear = false;
+                self.ws.editor.show_serial_monitor(ui, &self.sim.serial_log, &mut clear);
+                if clear {
+                    self.sim.serial_log.clear();
+                }
+            }
+            DiagTab::Erc => {
+                ScrollArea::vertical()
+                    .id_salt("erc_diag_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // Compute live current budget
+                        let mut est_ma = 0.0_f32;
+                        for inst in &self.project.scene.components {
+                            if let Some(def) = self.registry.component(&inst.comp_id)
+                                && let Some(st) = self.sim.component_states.get(&inst.instance_id)
+                            {
+                                est_ma += def.sim.forward_current_ma * st.brightness.clamp(0.0, 1.0);
+                            }
+                        }
+                        let max_ma = self
+                            .registry
+                            .board(&self.project.scene.board_id)
+                            .map(|b| b.power.max_ma)
+                            .unwrap_or(500);
+
+                        Grid::new("erc_summary_grid")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([10.0, 3.0])
+                            .show(ui, |ui| {
+                                ui.label("Active Load Est.");
+                                ui.monospace(format!("{est_ma:.1} mA / {max_ma} mA"));
+                                ui.end_row();
+
+                                ui.label("Netlist Nodes");
+                                ui.monospace(format!(
+                                    "{} parts, {} wires",
+                                    self.project.scene.components.len(),
+                                    self.project.scene.wires.len()
+                                ));
+                                ui.end_row();
+                            });
+
+                        ui.separator();
+                        if self.pin_analysis.conflicts.is_empty() {
+                            ui.colored_label(theme::PIN_FREE_GREEN, "ERC PASS: 0 electrical conflicts detected.");
+                        } else {
+                            for c in &self.pin_analysis.conflicts {
+                                ui.colored_label(theme::PIN_CONFLICT_RED, format!("[ERR] {c}"));
+                            }
+                        }
+                    });
+            }
         }
     }
 
@@ -1048,10 +1314,10 @@ impl TpcbTabViewer<'_> {
             if !self.sim.running {
                 self.sim.reset(self.project, self.registry);
                 self.sim.start(self.project, self.registry);
-                self.ws.status_message = "Simulation started.".to_string();
+                self.ws.status_message = "SIM RUNNING".to_string();
             } else {
                 self.sim.running = false;
-                self.ws.status_message = "Simulation paused.".to_string();
+                self.ws.status_message = "SIM PAUSED".to_string();
             }
         }
         if act.step_once {
@@ -1059,8 +1325,36 @@ impl TpcbTabViewer<'_> {
         }
         if act.reset_sim {
             self.sim.reset(self.project, self.registry);
-            self.ws.status_message = "Simulation reset.".to_string();
+            self.ws.status_message = "SIM RESET".to_string();
         }
+    }
+}
+
+fn paint_3d_axis_gizmo(painter: &egui::Painter, viewport_rect: Rect, camera: &OrbitCamera) {
+    let center = Pos2::new(viewport_rect.right() - 34.0, viewport_rect.top() + 34.0);
+    painter.circle_filled(center, 24.0, Color32::from_rgba_unmultiplied(20, 22, 26, 175));
+    painter.circle_stroke(center, 24.0, Stroke::new(1.0, theme::BORDER_HAIRLINE));
+
+    let view = camera.view_matrix();
+    let axes = [
+        (Vec3::X, Color32::from_rgb(235, 75, 75), "X"),
+        (Vec3::Y, Color32::from_rgb(85, 215, 110), "Y"),
+        (Vec3::Z, Color32::from_rgb(75, 145, 245), "Z"),
+    ];
+    let len = 17.0_f32;
+    for (axis, col, lbl) in axes {
+        let v = (view * axis.extend(0.0)).truncate();
+        let end = Pos2::new(center.x + v.x * len, center.y - v.y * len);
+        painter.line_segment([center, end], Stroke::new(1.6, col));
+        painter.text(end, Align2::CENTER_CENTER, lbl, FontId::monospace(8.5), col);
+    }
+}
+
+fn fmt_endpoint(ep: &WireEndpoint) -> String {
+    match ep {
+        WireEndpoint::BoardPin { pin_id } => format!("P{pin_id}"),
+        WireEndpoint::ComponentPin { instance_id, pin_id } => format!("#{instance_id}:{pin_id}"),
+        WireEndpoint::PerfboardHole { hx, hz } => format!("({hx:+},{hz:+})"),
     }
 }
 
@@ -1085,7 +1379,7 @@ fn find_free_perfboard_slot(
     None
 }
 
-fn draw_status_dot(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 4.0, color);
+fn draw_status_rect(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 11.0), Sense::hover());
+    ui.painter().rect_filled(rect, 1.0, color);
 }
