@@ -62,7 +62,8 @@ fn append_cylinder_y(
         m.vertices.push(Vertex3D { pos: [center.x + radius * c1, y0, center.z + radius * s1], normal: [c1, 0.0, s1], color, pbr, uv: [0.5, 0.5] });
         m.vertices.push(Vertex3D { pos: [center.x + radius * c1, y1, center.z + radius * s1], normal: [c1, 0.0, s1], color, pbr, uv: [0.5, 0.5] });
         m.vertices.push(Vertex3D { pos: [center.x + radius * c0, y1, center.z + radius * s0], normal: [c0, 0.0, s0], color, pbr, uv: [0.5, 0.5] });
-        m.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        // Outward-facing CCW winding around +Y (since +X x +Z = -Y, increasing angle goes clockwise from +Y)
+        m.indices.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
     }
 
     let top_c = m.vertices.len() as u32;
@@ -161,8 +162,37 @@ fn append_hemisphere_y(
             let b = a + 1;
             let c = a + stride;
             let d = c + 1;
+            // Outward-facing CCW winding
             m.indices.extend_from_slice(&[a, c, b, b, c, d]);
         }
+    }
+    // Close hemisphere base so it is a solid manifold even when viewed from underneath
+    let bot_c = m.vertices.len() as u32;
+    m.vertices.push(Vertex3D {
+        pos: [base_center.x, base_center.y, base_center.z],
+        normal: [0.0, -1.0, 0.0],
+        color,
+        pbr,
+        uv: [0.5, 0.5],
+    });
+    for sl in 0..slices {
+        let theta = (sl as f32 / slices as f32) * TAU;
+        m.vertices.push(Vertex3D {
+            pos: [
+                base_center.x + radius * theta.cos(),
+                base_center.y,
+                base_center.z + radius * theta.sin(),
+            ],
+            normal: [0.0, -1.0, 0.0],
+            color,
+            pbr,
+            uv: [0.5, 0.5],
+        });
+    }
+    for sl in 0..slices {
+        let cur = bot_c + 1 + sl as u32;
+        let nxt = bot_c + 1 + ((sl + 1) % slices) as u32;
+        m.indices.extend_from_slice(&[bot_c, cur, nxt]);
     }
 }
 

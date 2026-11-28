@@ -297,10 +297,10 @@ impl Project {
         proj.manifest.name = "ESP32 Button Controlled LED".to_string();
         let led_id = proj
             .scene
-            .add_component("led-red", "LED Red", [0.034, 0.0, 0.012]);
+            .add_component("led-red", "LED Red", [0.03302, 0.0, 0.01270]);
         let btn_id = proj
             .scene
-            .add_component("button", "Taster", [-0.034, 0.0, 0.012]);
+            .add_component("button", "Taster", [-0.03302, 0.0, 0.01270]);
 
         // LED on GPIO2 -> Anode, Cathode -> GND
         proj.scene.add_wire(
@@ -368,10 +368,10 @@ void loop() {
         proj.manifest.name = "ESP32 RGB LED PWM".to_string();
         let rgb_id = proj
             .scene
-            .add_component("led-rgb", "RGB LED", [0.035, 0.0, 0.0]);
+            .add_component("led-rgb", "RGB LED", [0.03556, 0.0, 0.0]);
         let servo_id = proj
             .scene
-            .add_component("servo-sg90", "Servo SG90", [-0.038, 0.0, -0.005]);
+            .add_component("servo-sg90", "Servo SG90", [-0.03810, 0.0, -0.00508]);
 
         proj.scene.add_wire(
             WireEndpoint::BoardPin { pin_id: 18 },

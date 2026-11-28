@@ -12,7 +12,8 @@ use wgpu::util::DeviceExt;
 pub use camera::OrbitCamera;
 pub use mesh::{CpuMesh, PERFBOARD_PITCH, TextureData, Vertex3D, generate_perfboard_cell_texture};
 pub use picking::{
-    Aabb3D, PickTarget, can_place_component, collect_scene_hitboxes, pick_scene, ray_plane_y,
+    Aabb3D, PickTarget, RoutedWire, can_place_component, can_place_wire_endpoint,
+    collect_scene_hitboxes, pick_scene, ray_plane_y, resolve_wire_plug, route_scene_wires,
     snap_perfboard_hole, snap_perfboard_hole_coords,
 };
 
@@ -508,8 +509,8 @@ impl ViewportRenderer {
             }
         }
 
-        // Hitboxes (for obstacle avoidance + optional debug overlay)
-        let obstacles = collect_scene_hitboxes(p.project);
+        // Routed Wires + Combined Hitboxes (board + components + jumper wires)
+        let (routed_wires, obstacles) = route_scene_wires(p.project, p.registry, None);
         if p.show_hitboxes {
             for hb in &obstacles {
                 scene.append_hitbox_outline(hb);
@@ -517,26 +518,38 @@ impl ViewportRenderer {
         }
 
         // Cylindrical Dupont Jumper Wires + Solder Bridges
-        for wire in &p.project.scene.wires {
-            if let (Some((a_pad, a_plug)), Some((b_pad, b_plug))) = (
-                resolve_wire_plug(&wire.from, p.project, p.registry),
-                resolve_wire_plug(&wire.to, p.project, p.registry),
-            ) {
-                if (a_plug - a_pad).length() > 0.0005 {
-                    scene.append_solder_bridge(a_pad, a_plug);
-                }
-                if (b_plug - b_pad).length() > 0.0005 {
-                    scene.append_solder_bridge(b_pad, b_plug);
-                }
-                let sig = p.sim.active_wires.get(&wire.id).copied().unwrap_or(0.0);
-                let sel = p.selected_wire == Some(wire.id);
-                scene.append_spline_wire(a_plug, b_plug, wire.color, sig, p.pulse_phase, sel, &obstacles);
+        for rw in &routed_wires {
+            let Some(wire) = p.project.scene.wires.iter().find(|w| w.id == rw.wire_id) else {
+                continue;
+            };
+            if (rw.from_plug - rw.from_pad).length() > 0.0005 {
+                scene.append_solder_bridge(rw.from_pad, rw.from_plug);
             }
+            if (rw.to_plug - rw.to_pad).length() > 0.0005 {
+                scene.append_solder_bridge(rw.to_pad, rw.to_plug);
+            }
+            let sig = p.sim.active_wires.get(&wire.id).copied().unwrap_or(0.0);
+            let sel = p.selected_wire == Some(wire.id);
+            if sel {
+                for hb in &rw.hitboxes {
+                    scene.append_hitbox_outline(hb);
+                }
+            }
+            scene.append_spline_wire_from_points(
+                rw.from_plug,
+                rw.to_plug,
+                &rw.centers,
+                wire.color,
+                sig,
+                p.pulse_phase,
+                sel,
+            );
         }
 
         // Live Pending Wire Preview
         if let Some(start_ep) = p.pending_wire_start
-            && let Some((start_pad, start_plug)) = resolve_wire_plug(start_ep, p.project, p.registry)
+            && let Some((start_pad, start_plug)) =
+                resolve_wire_plug(start_ep, p.project, p.registry, &obstacles)
         {
             if (start_plug - start_pad).length() > 0.0005 {
                 scene.append_solder_bridge(start_pad, start_plug);
@@ -579,44 +592,6 @@ fn upload_cpu_mesh(device: &wgpu::Device, mesh: &CpuMesh, label: &str) -> GpuMes
         ibuf,
         index_count: mesh.indices.len() as u32,
     }
-}
-
-fn resolve_wire_plug(
-    ep: &WireEndpoint,
-    project: &Project,
-    registry: &AssetRegistry,
-) -> Option<(Vec3, Vec3)> {
-    let pad = project.scene.endpoint_world_pos(ep, registry)?;
-    if let WireEndpoint::ComponentPin {
-        instance_id,
-        pin_id,
-    } = ep
-        && let Some(inst) = project
-            .scene
-            .components
-            .iter()
-            .find(|c| c.instance_id == *instance_id)
-        && let Some(def) = registry.component(&inst.comp_id)
-        && let Some(pin) = def.find_pin(pin_id)
-        && let Some(anchor) = def.pin_anchor(pin)
-        && anchor.pos[1] < 0.0015
-    {
-        let rot = Quat::from_rotation_y(inst.rotation_deg.to_radians());
-        let mut out_dir = rot * anchor.normal_vec();
-        out_dir.y = 0.0;
-        let out_dir = if out_dir.length_squared() > 0.01 {
-            out_dir.normalize()
-        } else {
-            Vec3::Z
-        };
-        let plug = Vec3::new(
-            pad.x + out_dir.x * PERFBOARD_PITCH,
-            0.0002,
-            pad.z + out_dir.z * PERFBOARD_PITCH,
-        );
-        return Some((pad, plug));
-    }
-    Some((pad, pad))
 }
 
 fn create_texture_bind_group(
@@ -811,5 +786,160 @@ mod tests {
         Project::starter_rgb_pwm()
             .save_to_file(examples_dir.join("rgb_servo_pwm.tpcb"))
             .expect("save rgb_servo_pwm.tpcb");
+    }
+
+    #[test]
+    fn test_led_and_wire_triangles_are_outward_facing_ccw() {
+        // Verify LED cylinders, hemisphere dome, and jumper wire tube have outward-facing CCW triangles
+        // so backface culling never exposes the hollow interior.
+        let check_mesh_winding = |label: &str, m: &CpuMesh| {
+            assert!(!m.indices.is_empty(), "{label} has triangles");
+            for tri in m.indices.as_chunks::<3>().0 {
+                let v0 = m.vertices[tri[0] as usize];
+                let v1 = m.vertices[tri[1] as usize];
+                let v2 = m.vertices[tri[2] as usize];
+                let p0 = Vec3::from_array(v0.pos);
+                let p1 = Vec3::from_array(v1.pos);
+                let p2 = Vec3::from_array(v2.pos);
+                let face_n = (p1 - p0).cross(p2 - p0);
+                if face_n.length_squared() < 1e-14 {
+                    continue;
+                }
+                let avg_vnorm = (Vec3::from_array(v0.normal)
+                    + Vec3::from_array(v1.normal)
+                    + Vec3::from_array(v2.normal))
+                .normalize_or_zero();
+                assert!(
+                    face_n.dot(avg_vnorm) > 0.0,
+                    "{label}: inverted triangle winding detected (face_n={face_n:?}, avg_n={avg_vnorm:?})"
+                );
+            }
+        };
+
+        for id in [
+            "led-red",
+            "led-green",
+            "led-blue",
+            "led-yellow",
+            "led-rgb",
+            "button",
+            "resistor-220",
+            "oled-ssd1306",
+            "servo-sg90",
+            "potentiometer-10k",
+            "buzzer-piezo",
+            "dht22",
+            "hcsr04",
+            "relay-5v",
+        ] {
+            check_mesh_winding(id, &models::build_component_mesh(id, false));
+        }
+        for id in [
+            "esp32-devkit-v1",
+            "arduino-uno",
+            "arduino-nano",
+            "rp2040-pico",
+            "stm32-bluepill",
+        ] {
+            check_mesh_winding(id, &models::build_board_mesh(id));
+        }
+
+        let mut wire_mesh = CpuMesh::default();
+        wire_mesh.append_spline_wire(
+            Vec3::new(0.0, 0.0002, 0.0),
+            Vec3::new(0.02, 0.0002, 0.01),
+            [0.9, 0.2, 0.2],
+            0.0,
+            0.0,
+            false,
+            &[],
+        );
+        check_mesh_winding("jumper-wire", &wire_mesh);
+    }
+
+    #[test]
+    fn test_jumper_wire_hitboxes_prevent_component_and_wire_collisions() {
+        let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let registry =
+            AssetRegistry::load_or_init(workspace_root.join("assets")).expect("load assets");
+
+        // 1. Starter blink LED plugs must NOT intersect the LED body hitbox or each other
+        let proj = Project::starter_blink();
+        let (routed, all_hbs) = route_scene_wires(&proj, &registry, None);
+        assert_eq!(routed.len(), 2);
+        assert!(all_hbs.len() > 2, "wire hitboxes must be included in scene hitboxes");
+
+        let led = &proj.scene.components[0];
+        let led_hb = picking::component_hitbox(&led.comp_id, led.position, led.rotation_deg);
+        for rw in &routed {
+            assert!(!rw.hitboxes.is_empty());
+            for whb in &rw.hitboxes {
+                assert!(
+                    !led_hb.intersects(whb),
+                    "Wire #{} hitbox {:?} collides with LED hitbox {:?}",
+                    rw.wire_id,
+                    whb,
+                    led_hb
+                );
+            }
+        }
+        // Two wires on the same LED must not collide with each other
+        for a in &routed[0].hitboxes {
+            for b in &routed[1].hitboxes {
+                assert!(
+                    !a.intersects(b),
+                    "Wire #1 hitbox {a:?} collides with Wire #2 hitbox {b:?}"
+                );
+            }
+        }
+
+        // 2. Placing a new component directly on top of a jumper wire plug must be rejected
+        let plug_pos = routed[0].to_plug;
+        assert!(
+            !can_place_component("led-green", [plug_pos.x, 0.0, plug_pos.z], 0.0, None, &proj, &registry),
+            "component placement onto a jumper wire plug must be blocked"
+        );
+
+        // 3. Placing a perfboard-hole wire endpoint directly onto an existing wire plug must be rejected
+        let hx = (plug_pos.x / PERFBOARD_PITCH).round() as i32;
+        let hz = (plug_pos.z / PERFBOARD_PITCH).round() as i32;
+        assert!(
+            !can_place_wire_endpoint(&WireEndpoint::PerfboardHole { hx, hz }, &proj, &registry),
+            "wire endpoint on an occupied perfboard hole must be blocked"
+        );
+    }
+
+    #[test]
+    fn test_perfboard_holes_align_to_exact_pitch_grid() {
+        // Regardless of even or odd perfboard dimensions, every integer pitch coordinate
+        // (hx * PERFBOARD_PITCH, hz * PERFBOARD_PITCH) must sample the exact hole center (fract == 0.5).
+        for (cols, rows) in [(50, 36), (51, 37), (30, 20), (31, 21)] {
+            let mesh = CpuMesh::build_perfboard_top_surface(cols, rows);
+            let v0 = mesh.vertices[3]; // (-hx, y, -hz)
+            let v1 = mesh.vertices[1]; // (+hx, y, +hz)
+            let x_span = v1.pos[0] - v0.pos[0];
+            let z_span = v1.pos[2] - v0.pos[2];
+            let u_span = v1.uv[0] - v0.uv[0];
+            let v_span = v1.uv[1] - v0.uv[1];
+
+            for hx in -5..=5 {
+                for hz in -5..=5 {
+                    let wx = hx as f32 * PERFBOARD_PITCH;
+                    let wz = hz as f32 * PERFBOARD_PITCH;
+                    let u = v0.uv[0] + ((wx - v0.pos[0]) / x_span) * u_span;
+                    let v = v0.uv[1] + ((wz - v0.pos[2]) / z_span) * v_span;
+                    let fu = u.rem_euclid(1.0);
+                    let fv = v.rem_euclid(1.0);
+                    assert!(
+                        (fu - 0.5).abs() < 1e-4 && (fv - 0.5).abs() < 1e-4,
+                        "cols={cols}, rows={rows}, hole=({hx},{hz}): expected UV fract (0.5, 0.5), got ({fu:.4}, {fv:.4})"
+                    );
+                }
+            }
+        }
     }
 }

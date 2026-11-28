@@ -8,6 +8,21 @@ pub struct Aabb3D {
 }
 
 impl Aabb3D {
+    pub fn from_segment(a: Vec3, b: Vec3, radius: f32) -> Self {
+        let pad = Vec3::splat(radius);
+        Self {
+            min: a.min(b) - pad,
+            max: a.max(b) + pad,
+        }
+    }
+
+    pub fn union(&self, other: &Self) -> Self {
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
+    }
+
     pub fn intersects(&self, other: &Self) -> bool {
         self.min.x < other.max.x
             && self.max.x > other.min.x
@@ -132,12 +147,167 @@ pub fn component_hitbox(comp_id: &str, pos: [f32; 3], rot_deg: f32) -> Aabb3D {
     }
 }
 
+use crate::mesh::{PERFBOARD_PITCH, compute_wire_spline, wire_hitboxes, wire_housing_aabb};
+
+/// Resolves a wire endpoint to `(pad_pos, plug_pos)`. For through-hole component leads sitting on
+/// the perfboard, automatically picks a nearby perfboard hole (defaulting to the anchor's outward
+/// normal direction) that does not collide with `obstacles`.
+pub fn resolve_wire_plug(
+    ep: &WireEndpoint,
+    project: &Project,
+    registry: &AssetRegistry,
+    obstacles: &[Aabb3D],
+) -> Option<(Vec3, Vec3)> {
+    let pad = project.scene.endpoint_world_pos(ep, registry)?;
+    if let WireEndpoint::ComponentPin {
+        instance_id,
+        pin_id,
+    } = ep
+        && let Some(inst) = project
+            .scene
+            .components
+            .iter()
+            .find(|c| c.instance_id == *instance_id)
+        && let Some(def) = registry.component(&inst.comp_id)
+        && let Some(pin) = def.find_pin(pin_id)
+        && let Some(anchor) = def.pin_anchor(pin)
+        && anchor.pos[1] < 0.0015
+    {
+        let rot = Quat::from_rotation_y(inst.rotation_deg.to_radians());
+        let mut out_dir = rot * anchor.normal_vec();
+        out_dir.y = 0.0;
+        let out_dir = if out_dir.length_squared() > 0.01 {
+            out_dir.normalize()
+        } else {
+            Vec3::Z
+        };
+        let perp = Vec3::new(-out_dir.z, 0.0, out_dir.x);
+
+        // Try closest non-colliding adjacent perfboard holes around the lead (1 or 2 pitches out)
+        let candidate_dirs = [
+            out_dir,
+            out_dir * 2.0,
+            -out_dir,
+            -out_dir * 2.0,
+            perp,
+            -perp,
+            out_dir + perp,
+            out_dir - perp,
+            -out_dir + perp,
+            -out_dir - perp,
+        ];
+        for step in candidate_dirs {
+            let plug = Vec3::new(
+                pad.x + step.x * PERFBOARD_PITCH,
+                0.0002,
+                pad.z + step.z * PERFBOARD_PITCH,
+            );
+            let housing = wire_housing_aabb(plug);
+            if !obstacles.iter().any(|o| housing.intersects(o)) {
+                return Some((pad, plug));
+            }
+        }
+        // Fallback: 2 pitches along outward normal so it clears the component body
+        let plug = Vec3::new(
+            pad.x + out_dir.x * (PERFBOARD_PITCH * 2.0),
+            0.0002,
+            pad.z + out_dir.z * (PERFBOARD_PITCH * 2.0),
+        );
+        return Some((pad, plug));
+    }
+    Some((pad, pad))
+}
+
+#[derive(Debug, Clone)]
+pub struct RoutedWire {
+    pub wire_id: u64,
+    pub from_pad: Vec3,
+    pub from_plug: Vec3,
+    pub to_pad: Vec3,
+    pub to_plug: Vec3,
+    pub centers: Vec<Vec3>,
+    pub hitboxes: Vec<Aabb3D>,
+}
+
+/// Routes all wires sequentially against board, component, and previously routed wire hitboxes so
+/// cables never clip through components or other cables.
+pub fn route_scene_wires(
+    project: &Project,
+    registry: &AssetRegistry,
+    ignore_component_id: Option<u64>,
+) -> (Vec<RoutedWire>, Vec<Aabb3D>) {
+    let mut obstacles = Vec::with_capacity(project.scene.components.len() + 1);
+    obstacles.push(board_hitbox(&project.scene.board_id));
+    for inst in &project.scene.components {
+        if Some(inst.instance_id) == ignore_component_id {
+            continue;
+        }
+        obstacles.push(component_hitbox(&inst.comp_id, inst.position, inst.rotation_deg));
+    }
+
+    let mut routed = Vec::with_capacity(project.scene.wires.len());
+    for wire in &project.scene.wires {
+        if let Some(ignore_id) = ignore_component_id {
+            let touches_ignored = matches!(wire.from, WireEndpoint::ComponentPin { instance_id, .. } if instance_id == ignore_id)
+                || matches!(wire.to, WireEndpoint::ComponentPin { instance_id, .. } if instance_id == ignore_id);
+            if touches_ignored {
+                continue;
+            }
+        }
+
+        let Some((from_pad, from_plug)) = resolve_wire_plug(&wire.from, project, registry, &obstacles) else {
+            continue;
+        };
+        let mut temp_obs = obstacles.clone();
+        temp_obs.push(wire_housing_aabb(from_plug));
+        let Some((to_pad, to_plug)) = resolve_wire_plug(&wire.to, project, registry, &temp_obs) else {
+            continue;
+        };
+
+        let centers = compute_wire_spline(from_plug, to_plug, &obstacles);
+        let hbs = wire_hitboxes(from_plug, to_plug, &centers);
+        obstacles.extend_from_slice(&hbs);
+        routed.push(RoutedWire {
+            wire_id: wire.id,
+            from_pad,
+            from_plug,
+            to_pad,
+            to_plug,
+            centers,
+            hitboxes: hbs,
+        });
+    }
+    (routed, obstacles)
+}
+
+/// Checks whether a wire plug placed at `endpoint` (e.g. a perfboard hole) collides with any
+/// existing component, board, or other wire plug housing.
+pub fn can_place_wire_endpoint(
+    ep: &WireEndpoint,
+    project: &Project,
+    registry: &AssetRegistry,
+) -> bool {
+    let (_, obstacles) = route_scene_wires(project, registry, None);
+    let Some((_, plug)) = resolve_wire_plug(ep, project, registry, &obstacles) else {
+        return false;
+    };
+    match ep {
+        WireEndpoint::PerfboardHole { .. } => {
+            let housing = wire_housing_aabb(plug);
+            !obstacles.iter().any(|o| housing.intersects(o))
+        }
+        // Component pins and board pins have dedicated pin anchors (with automatic offset for THT)
+        WireEndpoint::BoardPin { .. } | WireEndpoint::ComponentPin { .. } => true,
+    }
+}
+
 pub fn can_place_component(
     comp_id: &str,
     candidate_pos: [f32; 3],
     rot_deg: f32,
     ignore_instance_id: Option<u64>,
     project: &Project,
+    registry: &AssetRegistry,
 ) -> bool {
     let cand = component_hitbox(comp_id, candidate_pos, rot_deg);
     if cand.intersects(&board_hitbox(&project.scene.board_id)) {
@@ -152,16 +322,21 @@ pub fn can_place_component(
             return false;
         }
     }
+    // Also prevent placing/moving a component onto existing jumper wires / Dupont housings
+    let (routed_wires, _) = route_scene_wires(project, registry, ignore_instance_id);
+    for rw in &routed_wires {
+        for whb in &rw.hitboxes {
+            if cand.intersects(whb) {
+                return false;
+            }
+        }
+    }
     true
 }
 
-pub fn collect_scene_hitboxes(project: &Project) -> Vec<Aabb3D> {
-    let mut out = Vec::with_capacity(project.scene.components.len() + 1);
-    out.push(board_hitbox(&project.scene.board_id));
-    for inst in &project.scene.components {
-        out.push(component_hitbox(&inst.comp_id, inst.position, inst.rotation_deg));
-    }
-    out
+pub fn collect_scene_hitboxes(project: &Project, registry: &AssetRegistry) -> Vec<Aabb3D> {
+    let (_, obstacles) = route_scene_wires(project, registry, None);
+    obstacles
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -179,6 +354,10 @@ pub enum PickTarget {
         instance_id: u64,
         world_pos: Vec3,
     },
+    Wire {
+        wire_id: u64,
+        world_pos: Vec3,
+    },
 }
 
 impl PickTarget {
@@ -193,7 +372,7 @@ impl PickTarget {
                 instance_id: *instance_id,
                 pin_id: pin_id.clone(),
             }),
-            Self::ComponentBody { .. } => None,
+            Self::ComponentBody { .. } | Self::Wire { .. } => None,
         }
     }
 }
@@ -248,8 +427,6 @@ pub fn ray_plane_y(orig: Vec3, dir: Vec3, plane_y: f32) -> Option<Vec3> {
         None
     }
 }
-
-use crate::mesh::PERFBOARD_PITCH;
 
 pub fn snap_perfboard_hole_coords(p: Vec3, cols: u32, rows: u32) -> (i32, i32) {
     let max_x = ((cols.clamp(20, 100) / 2) as i32) - 1;
@@ -322,7 +499,7 @@ pub fn pick_scene(
     }
 
     // 3. Check Component Bodies (transformed into component local space)
-    let mut best_comp: Option<(f32, PickTarget)> = None;
+    let mut best_body: Option<(f32, PickTarget)> = None;
     for inst in &project.scene.components {
         let center = Vec3::from_array(inst.position);
         let inv_rot = Quat::from_rotation_y(-inst.rotation_deg.to_radians());
@@ -332,9 +509,9 @@ pub fn pick_scene(
         let (min, max) = component_local_bounds(&inst.comp_id);
 
         if let Some(t) = ray_aabb_hit(local_orig, local_dir, min, max)
-            && best_comp.as_ref().is_none_or(|(best_t, _)| t < *best_t)
+            && best_body.as_ref().is_none_or(|(best_t, _)| t < *best_t)
         {
-            best_comp = Some((
+            best_body = Some((
                 t,
                 PickTarget::ComponentBody {
                     instance_id: inst.instance_id,
@@ -344,5 +521,23 @@ pub fn pick_scene(
         }
     }
 
-    best_comp.map(|(_, target)| target)
+    // 4. Check Jumper Wire Hitboxes (Dupont housings + spline tube segments)
+    let (routed_wires, _) = route_scene_wires(project, registry, None);
+    for rw in &routed_wires {
+        for hb in &rw.hitboxes {
+            if let Some(t) = ray_aabb_hit(orig, dir, hb.min, hb.max)
+                && best_body.as_ref().is_none_or(|(best_t, _)| t < *best_t)
+            {
+                best_body = Some((
+                    t,
+                    PickTarget::Wire {
+                        wire_id: rw.wire_id,
+                        world_pos: (hb.min + hb.max) * 0.5,
+                    },
+                ));
+            }
+        }
+    }
+
+    best_body.map(|(_, target)| target)
 }

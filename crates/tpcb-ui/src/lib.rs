@@ -16,7 +16,8 @@ use tpcb_core::{
 use tpcb_editor::CodeEditorState;
 use tpcb_render::{
     OrbitCamera, PERFBOARD_PITCH, PickTarget, SceneRenderParams, ViewportRenderer,
-    can_place_component, pick_scene, ray_plane_y, snap_perfboard_hole, snap_perfboard_hole_coords,
+    can_place_component, can_place_wire_endpoint, pick_scene, ray_plane_y, snap_perfboard_hole,
+    snap_perfboard_hole_coords,
 };
 use tpcb_sim::SimEngine;
 
@@ -204,11 +205,28 @@ impl WorkspaceUi {
             }
             if i.key_pressed(Key::R)
                 && let Some(cid) = self.selected_component
+                && let Some((comp_id, pos, next_rot, label)) = project
+                    .scene
+                    .components
+                    .iter()
+                    .find(|c| c.instance_id == cid)
+                    .map(|c| {
+                        (
+                            c.comp_id.clone(),
+                            c.position,
+                            (c.rotation_deg + 90.0) % 360.0,
+                            c.label.clone(),
+                        )
+                    })
             {
-                undo_stack.push(project.scene.clone());
-                if let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
-                    inst.rotation_deg = (inst.rotation_deg + 90.0) % 360.0;
-                    self.status_message = format!("Rotated {} to {:.0} deg.", inst.label, inst.rotation_deg);
+                if can_place_component(&comp_id, pos, next_rot, Some(cid), project, registry) {
+                    undo_stack.push(project.scene.clone());
+                    if let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
+                        inst.rotation_deg = next_rot;
+                        self.status_message = format!("Rotated {label} to {next_rot:.0} deg.");
+                    }
+                } else {
+                    self.status_message = "Rotation blocked by hitbox collision.".to_string();
                 }
             }
             if (i.key_pressed(Key::Delete) || i.key_pressed(Key::X))
@@ -419,7 +437,7 @@ impl TpcbTabViewer<'_> {
                             self.ws.dragging_comp_asset = Some(comp.id.clone());
                         }
                         if btn.double_clicked() || ui.small_button("+").on_hover_text("Place on perfboard").clicked() {
-                            if let Some(free_pos) = find_free_perfboard_slot(&comp.id, self.project) {
+                            if let Some(free_pos) = find_free_perfboard_slot(&comp.id, self.project, self.registry) {
                                 self.undo_stack.push(self.project.scene.clone());
                                 let id = self.project.scene.add_component(&comp.id, &comp.name, free_pos);
                                 self.ws.selected_component = Some(id);
@@ -595,7 +613,7 @@ impl TpcbTabViewer<'_> {
                     .map(|c| (c.comp_id.clone(), c.rotation_deg))
             {
                 let cand = snap_perfboard_hole(hit, cols, rows);
-                if can_place_component(&cid, cand, rot_deg, Some(grab_id), self.project)
+                if can_place_component(&cid, cand, rot_deg, Some(grab_id), self.project, self.registry)
                     && let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == grab_id)
                 {
                     inst.position = cand;
@@ -609,7 +627,7 @@ impl TpcbTabViewer<'_> {
             {
                 if let Some(def) = self.registry.component(&comp_id) {
                     let snapped = snap_perfboard_hole(hit, cols, rows);
-                    if can_place_component(&def.id, snapped, 0.0, None, self.project) {
+                    if can_place_component(&def.id, snapped, 0.0, None, self.project, self.registry) {
                         self.undo_stack.push(self.project.scene.clone());
                         let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
                         self.ws.selected_component = Some(new_id);
@@ -643,14 +661,14 @@ impl TpcbTabViewer<'_> {
                 .map(|c| (c.comp_id.clone(), c.rotation_deg))
         {
             let cand = snap_perfboard_hole(hit, cols, rows);
-            if can_place_component(&cid, cand, rot_deg, Some(sel_id), self.project)
+            if can_place_component(&cid, cand, rot_deg, Some(sel_id), self.project, self.registry)
                 && let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == sel_id)
             {
                 inst.position = cand;
             }
         }
 
-        // Primary Click: Pin wiring, Component selection/button toggle, OR direct 1-click interactive perfboard hole wiring!
+        // Primary Click: Pin wiring, Component selection/button toggle, Wire selection, OR direct 1-click interactive perfboard hole wiring!
         if response.clicked_by(PointerButton::Primary) {
             if self.ws.grab_mode_component.is_some() {
                 self.ws.grab_mode_component = None;
@@ -683,15 +701,22 @@ impl TpcbTabViewer<'_> {
                         inst.pressed = !inst.pressed;
                         self.sim.solve_circuit(self.project, self.registry);
                     }
+                } else if let PickTarget::Wire { wire_id, .. } = target {
+                    self.ws.selected_wire = Some(wire_id);
+                    self.ws.selected_component = None;
+                    self.ws.selected_board_pin = None;
+                    self.ws.status_message = format!("Wire #{wire_id} selected (Del to delete).");
                 }
             } else if let Some(hit) = cursor_plane_hit
                 && hit.x.abs() <= half_x
                 && hit.z.abs() <= half_z
             {
-                // Every perfboard hole is directly clickable for wiring!
+                // Every perfboard hole is directly clickable for wiring if unobstructed!
                 let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
                 let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
-                if let Some(start_ep) = self.ws.pending_wire_start.take() {
+                if !can_place_wire_endpoint(&hole_ep, self.project, self.registry) {
+                    self.ws.status_message = format!("Perfboard hole ({hx:+}, {hz:+}) blocked by hitbox collision.");
+                } else if let Some(start_ep) = self.ws.pending_wire_start.take() {
                     if start_ep != hole_ep {
                         self.undo_stack.push(self.project.scene.clone());
                         if let Some(wid) = self.project.scene.add_wire(start_ep, hole_ep, self.ws.wire_color_preset) {
@@ -824,6 +849,12 @@ impl TpcbTabViewer<'_> {
                         });
                     }
                 }
+                PickTarget::Wire { wire_id, .. } => {
+                    response.on_hover_ui_at_pointer(|ui| {
+                        ui.strong(format!("Jumper Wire #{wire_id}"));
+                        ui.small("Click to select | Del = delete");
+                    });
+                }
             }
         }
     }
@@ -836,6 +867,12 @@ impl TpcbTabViewer<'_> {
                 // 1. Selected Component Inspector
                 if let Some(cid) = self.ws.selected_component {
                     let mut delete_req = false;
+                    let mut cand_pos: Option<[f32; 3]> = None;
+                    let mut cand_rot: Option<f32> = None;
+                    let mut comp_id_owned = String::new();
+                    let mut cur_pos = [0.0_f32; 3];
+                    let mut cur_rot = 0.0_f32;
+
                     if let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid) {
                         ui.heading(&inst.label);
                         ui.label(RichText::new(format!("Type: {}", inst.comp_id)).weak());
@@ -848,19 +885,25 @@ impl TpcbTabViewer<'_> {
 
                         let mut hx = (inst.position[0] / PERFBOARD_PITCH).round() as i32;
                         let mut hz = (inst.position[2] / PERFBOARD_PITCH).round() as i32;
+                        comp_id_owned = inst.comp_id.clone();
+                        cur_pos = inst.position;
+                        cur_rot = inst.rotation_deg;
                         ui.horizontal(|ui| {
                             ui.label("Hole X:");
                             if ui.add(egui::DragValue::new(&mut hx).speed(1)).changed() {
-                                inst.position[0] = hx as f32 * PERFBOARD_PITCH;
+                                cand_pos = Some([hx as f32 * PERFBOARD_PITCH, 0.0, cur_pos[2]]);
                             }
                             ui.label("Z:");
                             if ui.add(egui::DragValue::new(&mut hz).speed(1)).changed() {
-                                inst.position[2] = hz as f32 * PERFBOARD_PITCH;
+                                cand_pos = Some([cur_pos[0], 0.0, hz as f32 * PERFBOARD_PITCH]);
                             }
                         });
+                        let mut rot_edit = cur_rot;
                         ui.horizontal(|ui| {
                             ui.label("Rotation:");
-                            ui.add(egui::DragValue::new(&mut inst.rotation_deg).speed(15.0).range(0.0..=360.0).suffix(" deg"));
+                            if ui.add(egui::DragValue::new(&mut rot_edit).speed(15.0).range(0.0..=360.0).suffix(" deg")).changed() {
+                                cand_rot = Some(rot_edit);
+                            }
                         });
 
                         if let Some(def) = self.registry.component(&inst.comp_id) {
@@ -879,6 +922,23 @@ impl TpcbTabViewer<'_> {
                         ui.add_space(8.0);
                         if ui.button(RichText::new("Delete Component").color(theme::PIN_CONFLICT_RED)).clicked() {
                             delete_req = true;
+                        }
+                    }
+                    if let Some(new_pos) = cand_pos {
+                        if can_place_component(&comp_id_owned, new_pos, cur_rot, Some(cid), self.project, self.registry)
+                            && let Some(inst_mut) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid)
+                        {
+                            inst_mut.position = new_pos;
+                        } else {
+                            self.ws.status_message = "Move blocked by hitbox collision.".to_string();
+                        }
+                    } else if let Some(new_rot) = cand_rot {
+                        if can_place_component(&comp_id_owned, cur_pos, new_rot, Some(cid), self.project, self.registry)
+                            && let Some(inst_mut) = self.project.scene.components.iter_mut().find(|c| c.instance_id == cid)
+                        {
+                            inst_mut.rotation_deg = new_rot;
+                        } else {
+                            self.ws.status_message = "Rotation blocked by hitbox collision.".to_string();
                         }
                     }
                     if delete_req {
@@ -1004,7 +1064,11 @@ impl TpcbTabViewer<'_> {
     }
 }
 
-fn find_free_perfboard_slot(comp_id: &str, project: &Project) -> Option<[f32; 3]> {
+fn find_free_perfboard_slot(
+    comp_id: &str,
+    project: &Project,
+    registry: &AssetRegistry,
+) -> Option<[f32; 3]> {
     let max_x = ((project.scene.perfboard_cols / 2) as i32) - 4;
     let max_z = ((project.scene.perfboard_rows / 2) as i32) - 4;
     for ring_x in [12_i32, 16, -12, -16, 20, -20] {
@@ -1013,7 +1077,7 @@ fn find_free_perfboard_slot(comp_id: &str, project: &Project) -> Option<[f32; 3]
         }
         for z in (-max_z..=max_z).step_by(4) {
             let cand = [ring_x as f32 * PERFBOARD_PITCH, 0.0, z as f32 * PERFBOARD_PITCH];
-            if can_place_component(comp_id, cand, 0.0, None, project) {
+            if can_place_component(comp_id, cand, 0.0, None, project, registry) {
                 return Some(cand);
             }
         }

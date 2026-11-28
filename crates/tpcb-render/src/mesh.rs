@@ -4,6 +4,12 @@ use glam::{Mat4, Vec3};
 use crate::picking::Aabb3D;
 
 pub const PERFBOARD_PITCH: f32 = 0.00254; // 2.54 mm standard perfboard pitch
+pub const WIRE_HOUSING_H: f32 = 0.0068;
+pub const WIRE_HOUSING_Y_OFFSET: f32 = 0.0009;
+pub const WIRE_HOUSING_HALF_XZ: f32 = 0.00105;
+pub const WIRE_TUBE_RADIUS: f32 = 0.00066;
+pub const WIRE_SPLINE_RINGS: usize = 28;
+pub const WIRE_COLLISION_CLEARANCE: f32 = 0.0012;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -112,19 +118,25 @@ impl CpuMesh {
     }
 
     /// Builds the UV-tiled top perfboard surface for custom `cols x rows` dimensions at 2.54mm pitch.
+    /// UVs are shifted by `+0.5` when `cols`/`rows` is even so every perfboard hole center lands
+    /// on an exact integer multiple of `PERFBOARD_PITCH` `(hx * 2.54mm, hz * 2.54mm)`.
     pub fn build_perfboard_top_surface(cols: u32, rows: u32) -> Self {
         let mut m = Self::default();
-        let c = cols.clamp(20, 100) as f32;
-        let r = rows.clamp(16, 80) as f32;
+        let ci = cols.clamp(20, 100);
+        let ri = rows.clamp(16, 80);
+        let c = ci as f32;
+        let r = ri as f32;
         let hx = c * 0.5 * PERFBOARD_PITCH;
         let hz = r * 0.5 * PERFBOARD_PITCH;
         let y = -0.00002;
+        let u_off = if ci.is_multiple_of(2) { 0.5 } else { 0.0 };
+        let v_off = if ri.is_multiple_of(2) { 0.5 } else { 0.0 };
 
         let verts = [
-            ([-hx, y,  hz], [0.0, r]),
-            ([ hx, y,  hz], [c, r]),
-            ([ hx, y, -hz], [c, 0.0]),
-            ([-hx, y, -hz], [0.0, 0.0]),
+            ([-hx, y,  hz], [u_off,     r + v_off]),
+            ([ hx, y,  hz], [c + u_off, r + v_off]),
+            ([ hx, y, -hz], [c + u_off, v_off]),
+            ([-hx, y, -hz], [u_off,     v_off]),
         ];
         for (pos, uv) in verts {
             m.vertices.push(Vertex3D {
@@ -202,31 +214,31 @@ impl CpuMesh {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn append_spline_wire(
+    pub fn append_spline_wire_from_points(
         &mut self,
         start: Vec3,
         end: Vec3,
+        centers: &[Vec3],
         base_color: [f32; 3],
         signal_level: f32,
         pulse_phase: f32,
         selected: bool,
-        obstacles: &[Aabb3D],
     ) {
-        let housing_h = 0.0068_f32;
+        let housing_h = WIRE_HOUSING_H;
         let dupont_black = [0.065, 0.068, 0.075, 1.0];
         let pin_metal = [0.88, 0.76, 0.30, 1.0];
         for &anchor in &[start, end] {
             self.append_box(anchor + Vec3::Y * 0.0005, Vec3::new(0.00032, 0.0007, 0.00032), pin_metal, 0.92, 0.20, 0.0);
             self.append_box(
-                anchor + Vec3::Y * (0.0009 + housing_h * 0.5),
-                Vec3::new(0.00105, housing_h * 0.5, 0.00105),
+                anchor + Vec3::Y * (WIRE_HOUSING_Y_OFFSET + housing_h * 0.5),
+                Vec3::new(WIRE_HOUSING_HALF_XZ, housing_h * 0.5, WIRE_HOUSING_HALF_XZ),
                 dupont_black,
                 0.06,
                 0.55,
                 if selected { 0.25 } else { 0.0 },
             );
             self.append_box(
-                anchor + Vec3::Y * (0.0009 + housing_h * 0.55),
+                anchor + Vec3::Y * (WIRE_HOUSING_Y_OFFSET + housing_h * 0.55),
                 Vec3::new(0.00108, 0.0008, 0.00045),
                 [0.78, 0.80, 0.84, 1.0],
                 0.88,
@@ -235,44 +247,12 @@ impl CpuMesh {
             );
         }
 
-        let p0 = start + Vec3::Y * (housing_h + 0.0006);
-        let p3 = end + Vec3::Y * (housing_h + 0.0006);
-        let span = (p3 - p0).length();
-        let mut arch_height = (span * 0.45).clamp(0.011, 0.036);
-
-        for _ in 0..4 {
-            let p1_try = p0 + Vec3::Y * arch_height;
-            let p2_try = p3 + Vec3::Y * arch_height;
-            let mut max_needed_y = 0.0_f32;
-            for step in 3..=25 {
-                let t = step as f32 / 28.0;
-                let pt = cubic_bezier(p0, p1_try, p2_try, p3, t);
-                for obs in obstacles {
-                    if obs.contains_padded(pt, 0.0016) {
-                        max_needed_y = max_needed_y.max(obs.max.y + 0.0055);
-                    }
-                }
-            }
-            if max_needed_y > 0.0 {
-                let top_anchor = p0.y.max(p3.y);
-                arch_height = (arch_height + (max_needed_y - top_anchor).max(0.005)).min(0.065);
-            } else {
-                break;
-            }
+        if centers.len() < 2 {
+            return;
         }
-
-        let p1 = p0 + Vec3::Y * arch_height;
-        let p2 = p3 + Vec3::Y * arch_height;
-
-        let rings = 28usize;
+        let rings = centers.len() - 1;
         let radial_segs = 12usize;
-        let radius = if selected { 0.00082 } else { 0.00066 };
-
-        let mut centers = Vec::with_capacity(rings + 1);
-        for i in 0..=rings {
-            let t = i as f32 / rings as f32;
-            centers.push(cubic_bezier(p0, p1, p2, p3, t));
-        }
+        let radius = if selected { 0.00082 } else { WIRE_TUBE_RADIUS };
 
         let mut prev_normal = Vec3::X;
         let ring_base_vertex = self.vertices.len() as u32;
@@ -335,9 +315,33 @@ impl CpuMesh {
                 let b = r0 + j_next;
                 let c = r1 + j;
                 let d = r1 + j_next;
+                // Outward-facing CCW winding around the tube tangent (normal x binormal = +tangent)
                 self.indices.extend_from_slice(&[a, b, d, a, d, c]);
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_spline_wire(
+        &mut self,
+        start: Vec3,
+        end: Vec3,
+        base_color: [f32; 3],
+        signal_level: f32,
+        pulse_phase: f32,
+        selected: bool,
+        obstacles: &[Aabb3D],
+    ) {
+        let centers = compute_wire_spline(start, end, obstacles);
+        self.append_spline_wire_from_points(
+            start,
+            end,
+            &centers,
+            base_color,
+            signal_level,
+            pulse_phase,
+            selected,
+        );
     }
 
     pub fn append_solder_bridge(&mut self, from_pad: Vec3, to_pad: Vec3) {
@@ -408,6 +412,130 @@ pub fn generate_perfboard_cell_texture() -> TextureData {
         height: size,
         rgba,
     }
+}
+
+/// Computes the Dupont housing AABB for a wire plug seated at `anchor`.
+pub fn wire_housing_aabb(anchor: Vec3) -> Aabb3D {
+    let min = Vec3::new(
+        anchor.x - WIRE_HOUSING_HALF_XZ,
+        anchor.y + 0.0002,
+        anchor.z - WIRE_HOUSING_HALF_XZ,
+    );
+    let max = Vec3::new(
+        anchor.x + WIRE_HOUSING_HALF_XZ,
+        anchor.y + WIRE_HOUSING_Y_OFFSET + WIRE_HOUSING_H,
+        anchor.z + WIRE_HOUSING_HALF_XZ,
+    );
+    Aabb3D { min, max }
+}
+
+/// Computes the collision-avoiding 3D spline centerline for a Dupont jumper wire.
+/// Routes around both component/board hitboxes and previously routed wire hitboxes.
+pub fn compute_wire_spline(start: Vec3, end: Vec3, obstacles: &[Aabb3D]) -> Vec<Vec3> {
+    let p0 = start + Vec3::Y * (WIRE_HOUSING_H + 0.0006);
+    let p3 = end + Vec3::Y * (WIRE_HOUSING_H + 0.0006);
+    let span = (p3 - p0).length();
+    let base_arch = (span * 0.45).clamp(0.011, 0.036);
+
+    let horiz = Vec3::new(p3.x - p0.x, 0.0, p3.z - p0.z);
+    let side = if horiz.length_squared() > 1e-8 {
+        Vec3::new(-horiz.z, 0.0, horiz.x).normalize()
+    } else {
+        Vec3::X
+    };
+
+    // Exclude obstacles that contain the wire's own anchor endpoints (e.g. board header or plug itself)
+    let active_obs: Vec<Aabb3D> = obstacles
+        .iter()
+        .copied()
+        .filter(|obs| !obs.contains_padded(start, 0.0004) && !obs.contains_padded(end, 0.0004))
+        .collect();
+
+    let pad = WIRE_TUBE_RADIUS + WIRE_COLLISION_CLEARANCE * 0.5;
+
+    let sample_and_check = |arch_h: f32, lateral_off: f32| -> (Vec<Vec3>, usize, f32) {
+        let p1 = p0 + Vec3::Y * arch_h + side * lateral_off;
+        let p2 = p3 + Vec3::Y * arch_h + side * lateral_off;
+        let mut pts = Vec::with_capacity(WIRE_SPLINE_RINGS + 1);
+        for i in 0..=WIRE_SPLINE_RINGS {
+            let t = i as f32 / WIRE_SPLINE_RINGS as f32;
+            pts.push(cubic_bezier(p0, p1, p2, p3, t));
+        }
+        let mut hits = 0usize;
+        let mut max_needed_y = 0.0_f32;
+        for seg in pts.windows(2).skip(1).take(WIRE_SPLINE_RINGS.saturating_sub(2)) {
+            let seg_aabb = Aabb3D::from_segment(seg[0], seg[1], pad);
+            for obs in &active_obs {
+                if seg_aabb.intersects(obs) {
+                    hits += 1;
+                    max_needed_y = max_needed_y.max(obs.max.y + pad + 0.0022);
+                }
+            }
+        }
+        (pts, hits, max_needed_y)
+    };
+
+    // First try lifting arch height cleanly above obstacles
+    let mut arch_h = base_arch;
+    let mut best_pts = Vec::new();
+    let mut best_hits = usize::MAX;
+
+    for _ in 0..10 {
+        let (pts, hits, max_needed_y) = sample_and_check(arch_h, 0.0);
+        if hits == 0 {
+            return pts;
+        }
+        if hits < best_hits {
+            best_hits = hits;
+            best_pts = pts;
+        }
+        let top_anchor = p0.y.max(p3.y);
+        let desired_arch = (max_needed_y - top_anchor) * 1.38;
+        let next_arch = arch_h.max(desired_arch).max(arch_h + 0.0045);
+        if next_arch > 0.085 {
+            break;
+        }
+        arch_h = next_arch;
+    }
+
+    // If lifting alone still collides (e.g. stacked wires at similar heights), try lateral offsets + elevation
+    for &extra_h in &[0.0_f32, 0.004, 0.009, 0.015] {
+        let h_try = (base_arch + extra_h).min(0.085);
+        for &lat in &[0.0028_f32, -0.0028, 0.0056, -0.0056, 0.0090, -0.0090] {
+            let (pts, hits, _) = sample_and_check(h_try, lat);
+            if hits == 0 {
+                return pts;
+            }
+            if hits < best_hits {
+                best_hits = hits;
+                best_pts = pts;
+            }
+        }
+    }
+
+    best_pts
+}
+
+/// Builds the 3D collision hitboxes for a routed jumper wire (both Dupont plug housings + spline tube segments).
+pub fn wire_hitboxes(start: Vec3, end: Vec3, centers: &[Vec3]) -> Vec<Aabb3D> {
+    let mut out = Vec::with_capacity(centers.len() / 2 + 2);
+    out.push(wire_housing_aabb(start));
+    out.push(wire_housing_aabb(end));
+
+    // Group every 2 spline segments into a tight AABB capsule around the cable
+    let radius = WIRE_TUBE_RADIUS + 0.00025;
+    let step = 2usize;
+    let mut i = 0usize;
+    while i + 1 < centers.len() {
+        let j = (i + step).min(centers.len() - 1);
+        let mut aabb = Aabb3D::from_segment(centers[i], centers[i + 1], radius);
+        for k in (i + 1)..j {
+            aabb = aabb.union(&Aabb3D::from_segment(centers[k], centers[k + 1], radius));
+        }
+        out.push(aabb);
+        i = j;
+    }
+    out
 }
 
 fn cubic_bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
