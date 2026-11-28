@@ -10,15 +10,15 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use tpcb_core::{
-    AssetRegistry, ComponentCategory, PinAnalysis, PinUsageStatus, Project, SceneState, SimType,
-    UndoStack, WireEndpoint, analyze_pins,
+    AssetRegistry, ComponentCategory, PinAnalysis, Project, SceneState, SimType, UndoStack,
+    WireEndpoint, analyze_pins,
 };
 use tpcb_editor::CodeEditorState;
 use tpcb_render::{
     OrbitCamera, PERFBOARD_BOTTOM_Y, PERFBOARD_PITCH, PERFBOARD_TOP_Y, PickTarget,
-    SceneRenderParams, ViewportRenderer, can_place_component, can_place_wire_endpoint,
-    is_through_hole_component_pin, pick_scene, ray_plane_y, snap_perfboard_hole,
-    snap_perfboard_hole_coords,
+    SceneRenderParams, ViewportRenderer, ViewportSlot, can_place_component,
+    can_place_wire_endpoint, is_through_hole_component_pin, pick_scene, ray_plane_y,
+    snap_perfboard_hole, snap_perfboard_hole_coords,
 };
 use tpcb_sim::SimEngine;
 
@@ -28,7 +28,6 @@ pub use theme::apply_blender_theme;
 pub enum DockTab {
     Library,
     Outliner,
-    PinMatrix,
     Viewport3D,
     Inspector,
     CodeEditor,
@@ -36,11 +35,19 @@ pub enum DockTab {
 }
 
 impl DockTab {
+    pub const ALL: [Self; 6] = [
+        Self::Viewport3D,
+        Self::Outliner,
+        Self::Inspector,
+        Self::Library,
+        Self::CodeEditor,
+        Self::Diagnostics,
+    ];
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Library => "LIBRARY",
             Self::Outliner => "OUTLINER",
-            Self::PinMatrix => "PIN MATRIX",
             Self::Viewport3D => "3D VIEWPORT",
             Self::Inspector => "INSPECTOR",
             Self::CodeEditor => "FIRMWARE",
@@ -70,9 +77,9 @@ enum DiagTab {
 }
 
 /// Dense Power-User EDA/CAD Dock Layout:
-/// - Left (18.5%): `[LIBRARY | OUTLINER]` top (54%) + `[PIN MATRIX]` bottom (46%)
+/// - Left (18.5%): `[OUTLINER]`
 /// - Center: `[3D VIEWPORT]`
-/// - Right (20.5%): `[INSPECTOR]`
+/// - Right (21%): `[INSPECTOR]` top (50%) + `[LIBRARY]` bottom (50%)
 /// - Bottom (25%): `[FIRMWARE]` (64%) | `[SERIAL / ERC]` (36%)
 pub fn create_default_dock_state() -> DockState<DockTab> {
     let mut dock = DockState::new(vec![DockTab::Viewport3D]);
@@ -83,13 +90,13 @@ pub fn create_default_dock_state() -> DockState<DockTab> {
     let [_editor, _diag] =
         surface.split_right(bottom_row, 0.64, vec![DockTab::Diagnostics]);
 
-    let [center_right, left_col] =
-        surface.split_left(main_row, 0.185, vec![DockTab::Library, DockTab::Outliner]);
-    let [_lib_outliner, _pins] =
-        surface.split_below(left_col, 0.54, vec![DockTab::PinMatrix]);
+    let [center_right, _left_col] =
+        surface.split_left(main_row, 0.185, vec![DockTab::Outliner]);
 
-    let [_viewport, _inspector] =
+    let [_viewport, right_col] =
         surface.split_right(center_right, 0.79, vec![DockTab::Inspector]);
+    let [_inspector, _library] =
+        surface.split_below(right_col, 0.50, vec![DockTab::Library]);
 
     dock
 }
@@ -97,13 +104,14 @@ pub fn create_default_dock_state() -> DockState<DockTab> {
 pub struct WorkspaceUi {
     pub dock_state: DockState<DockTab>,
     pub camera: OrbitCamera,
+    pub bottom_camera: OrbitCamera,
+    pub bottom_viewport_open: bool,
     pub editor: CodeEditorState,
     pub tool_mode: ToolMode,
     pub code_popout: bool,
     pub show_pin_labels: bool,
     pub show_hitboxes: bool,
     pub search_assets: String,
-    pub search_pins: String,
     library_mode: LibraryMode,
     diag_tab: DiagTab,
     category_filter: Option<ComponentCategory>,
@@ -115,6 +123,7 @@ pub struct WorkspaceUi {
     pub pending_trace_start: Option<(i32, i32, bool)>,
     pub grab_mode_component: Option<u64>,
     pub hovered_target: Option<PickTarget>,
+    pub hovered_target_bottom: Option<PickTarget>,
     pub dragging_comp_asset: Option<String>,
     pub wire_color_preset: [f32; 3],
     pub pulse_phase: f32,
@@ -126,13 +135,14 @@ impl Default for WorkspaceUi {
         Self {
             dock_state: create_default_dock_state(),
             camera: OrbitCamera::default(),
+            bottom_camera: OrbitCamera::bottom_default(),
+            bottom_viewport_open: false,
             editor: CodeEditorState::default(),
             tool_mode: ToolMode::Select,
             code_popout: false,
             show_pin_labels: true,
             show_hitboxes: false,
             search_assets: String::new(),
-            search_pins: String::new(),
             library_mode: LibraryMode::Components,
             diag_tab: DiagTab::Serial,
             category_filter: None,
@@ -144,6 +154,7 @@ impl Default for WorkspaceUi {
             pending_trace_start: None,
             grab_mode_component: None,
             hovered_target: None,
+            hovered_target_bottom: None,
             dragging_comp_asset: None,
             wire_color_preset: [0.30, 0.68, 0.98],
             pulse_phase: 0.0,
@@ -155,6 +166,123 @@ impl Default for WorkspaceUi {
 impl WorkspaceUi {
     pub fn reset_layout(&mut self) {
         self.dock_state = create_default_dock_state();
+    }
+
+    pub fn has_tab(&self, tab: DockTab) -> bool {
+        self.dock_state.find_tab(&tab).is_some()
+    }
+
+    pub fn remove_tab(&mut self, tab: DockTab) {
+        if let Some(path) = self.dock_state.find_tab(&tab) {
+            self.dock_state.remove_tab(path);
+        }
+    }
+
+    pub fn insert_tab(&mut self, tab: DockTab) {
+        if let Some(path) = self.dock_state.find_tab(&tab) {
+            let _ = self.dock_state.set_active_tab(path);
+            self.dock_state.set_focused_node_and_surface(path.node_path());
+            return;
+        }
+        if self.dock_state.main_surface().num_tabs() == 0 {
+            self.dock_state = DockState::new(vec![tab]);
+            return;
+        }
+
+        let find_main = |dock: &DockState<DockTab>, needle: DockTab| {
+            dock.main_surface()
+                .find_tab(&needle)
+                .map(|(node, _)| node)
+        };
+
+        match tab {
+            DockTab::Library => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::Inspector) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_below(node, 0.50, vec![tab]);
+                } else if let Some(node) = find_main(&self.dock_state, DockTab::Viewport3D) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_right(node, 0.79, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+            DockTab::Inspector => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::Library) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_above(node, 0.50, vec![tab]);
+                } else if let Some(node) = find_main(&self.dock_state, DockTab::Viewport3D) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_right(node, 0.79, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+            DockTab::Outliner => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::Viewport3D) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_left(node, 0.22, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+            DockTab::Viewport3D => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::Outliner) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_right(node, 0.22, vec![tab]);
+                } else if let Some(node) = find_main(&self.dock_state, DockTab::Inspector)
+                    .or_else(|| find_main(&self.dock_state, DockTab::Library))
+                {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_left(node, 0.78, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+            DockTab::CodeEditor => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::Diagnostics) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_left(node, 0.64, vec![tab]);
+                } else if self
+                    .dock_state
+                    .main_surface()
+                    .root_node()
+                    .is_some_and(|n| !n.is_empty())
+                {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_below(NodeIndex::root(), 0.75, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+            DockTab::Diagnostics => {
+                if let Some(node) = find_main(&self.dock_state, DockTab::CodeEditor) {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_right(node, 0.64, vec![tab]);
+                } else if self
+                    .dock_state
+                    .main_surface()
+                    .root_node()
+                    .is_some_and(|n| !n.is_empty())
+                {
+                    self.dock_state
+                        .main_surface_mut()
+                        .split_below(NodeIndex::root(), 0.75, vec![tab]);
+                } else {
+                    self.dock_state.push_to_first_leaf(tab);
+                }
+            }
+        }
     }
 
     pub fn clear_selection(&mut self) {
@@ -342,7 +470,7 @@ impl WorkspaceUi {
         &mut self,
         ui: &mut Ui,
         render_state: Option<&RenderState>,
-        viewport_renderer: Option<&mut ViewportRenderer>,
+        mut viewport_renderer: Option<&mut ViewportRenderer>,
         project: &mut Project,
         registry: &AssetRegistry,
         sim: &mut SimEngine,
@@ -363,7 +491,7 @@ impl WorkspaceUi {
             let mut viewer = TpcbTabViewer {
                 ws: self,
                 render_state,
-                viewport_renderer,
+                viewport_renderer: viewport_renderer.as_deref_mut(),
                 project,
                 registry,
                 sim,
@@ -373,10 +501,47 @@ impl WorkspaceUi {
 
             DockArea::new(&mut dock_state)
                 .style(dock_style)
-                .show_close_buttons(false)
+                .show_close_buttons(true)
                 .show_inside(ui, &mut viewer);
         }
         self.dock_state = dock_state;
+
+        // Separate OS window showing ONLY the underside of the perfboard
+        if self.bottom_viewport_open {
+            let mut keep_open = true;
+            let ctx = ui.ctx().clone();
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("tpcb_bottom_viewport"),
+                egui::ViewportBuilder::default()
+                    .with_title("T-PCB // Perfboard Underside (2D)")
+                    .with_inner_size([760.0, 560.0])
+                    .with_min_inner_size([380.0, 280.0]),
+                |ui, _class| {
+                    if ui.ctx().input(|i| i.viewport().close_requested()) {
+                        keep_open = false;
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ui, |ui| {
+                            show_3d_viewport_panel(
+                                ui,
+                                self,
+                                render_state,
+                                viewport_renderer.as_deref_mut(),
+                                project,
+                                registry,
+                                sim,
+                                undo_stack,
+                                &pin_analysis,
+                                ViewportSlot::Bottom,
+                            );
+                        });
+                },
+            );
+            if !keep_open {
+                self.bottom_viewport_open = false;
+            }
+        }
 
         // Pop-out OS window for the Firmware Code Editor (separate viewport when popped out)
         if self.code_popout {
@@ -470,7 +635,6 @@ impl TabViewer for TpcbTabViewer<'_> {
         match *tab {
             DockTab::Library => self.ui_library(ui),
             DockTab::Outliner => self.ui_outliner(ui),
-            DockTab::PinMatrix => self.ui_pin_matrix(ui),
             DockTab::Viewport3D => self.ui_viewport_3d(ui),
             DockTab::Inspector => self.ui_inspector(ui),
             DockTab::CodeEditor => self.ui_code_editor(ui),
@@ -481,9 +645,19 @@ impl TabViewer for TpcbTabViewer<'_> {
 
 impl TpcbTabViewer<'_> {
     fn ui_library(&mut self, ui: &mut Ui) {
+        let board_count = self.registry.boards.len();
+        let part_count = self.registry.components.len();
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Components, "PARTS (14)");
-            ui.selectable_value(&mut self.ws.library_mode, LibraryMode::Boards, "MCU (5)");
+            ui.selectable_value(
+                &mut self.ws.library_mode,
+                LibraryMode::Components,
+                format!("PARTS ({part_count})"),
+            );
+            ui.selectable_value(
+                &mut self.ws.library_mode,
+                LibraryMode::Boards,
+                format!("MCU ({board_count})"),
+            );
         });
         ui.add(
             egui::TextEdit::singleline(&mut self.ws.search_assets)
@@ -730,634 +904,19 @@ impl TpcbTabViewer<'_> {
             });
     }
 
-    fn ui_pin_matrix(&mut self, ui: &mut Ui) {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.ws.search_pins)
-                .hint_text("Filter pin / bus / ADC...")
-                .desired_width(f32::INFINITY),
-        );
-        ui.separator();
-
-        let Some(board) = self.registry.board(&self.project.scene.board_id) else {
-            return;
-        };
-        let pfilter = self.ws.search_pins.to_lowercase();
-
-        ScrollArea::vertical()
-            .id_salt("pin_matrix_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                Grid::new("pin_matrix_table")
-                    .num_columns(5)
-                    .striped(true)
-                    .spacing([6.0, 2.0])
-                    .show(ui, |ui| {
-                        ui.monospace(RichText::new("ST").weak());
-                        ui.monospace(RichText::new("PIN").weak());
-                        ui.monospace(RichText::new("ID").weak());
-                        ui.monospace(RichText::new("VOLT").weak());
-                        ui.monospace(RichText::new("NET").weak());
-                        ui.end_row();
-
-                        for pin in &board.pins {
-                            if !pfilter.is_empty()
-                                && !pin.name.to_lowercase().contains(&pfilter)
-                                && !pin.functions.iter().any(|f| f.to_lowercase().contains(&pfilter))
-                            {
-                                continue;
-                            }
-
-                            let status = self
-                                .pin_analysis
-                                .board_pins
-                                .get(&pin.id)
-                                .unwrap_or(&PinUsageStatus::Free);
-
-                            let (dot_col, net_code) = match status {
-                                PinUsageStatus::Free => (theme::PIN_FREE_GREEN, "FREE"),
-                                PinUsageStatus::Used(n) => (theme::PIN_USED_BLUE, if *n > 1 { "MULTI" } else { "USED" }),
-                                PinUsageStatus::Power => (theme::PIN_POWER_ORANGE, "PWR"),
-                                PinUsageStatus::Ground => (Color32::from_rgb(145, 150, 160), "GND"),
-                                PinUsageStatus::Conflict(_) => (theme::PIN_CONFLICT_RED, "ERR!"),
-                            };
-
-                            let lvl = self
-                                .sim
-                                .pin_states
-                                .get(&pin.id)
-                                .map(|s| s.level * board.power.logic_v)
-                                .unwrap_or_else(|| pin.voltage.unwrap_or(0.0));
-
-                            draw_status_rect(ui, dot_col);
-                            let selected = self.ws.selected_board_pin == Some(pin.id);
-                            let resp = ui.selectable_label(selected, RichText::new(&pin.name).monospace());
-                            if resp.clicked() {
-                                self.ws.selected_board_pin = Some(pin.id);
-                                self.ws.selected_component = None;
-                                if let Some(a) = board.pin_anchor(pin) {
-                                    self.ws.camera.focus_on(a.position(), 0.050);
-                                }
-                            }
-                            ui.monospace(format!("{:>3}", pin.id));
-                            ui.monospace(format!("{lvl:>4.2}V"));
-                            ui.colored_label(dot_col, RichText::new(net_code).monospace().size(9.8));
-                            ui.end_row();
-                        }
-                    });
-            });
-    }
-
     fn ui_viewport_3d(&mut self, ui: &mut Ui) {
-        let cols = self.project.scene.perfboard_cols;
-        let rows = self.project.scene.perfboard_rows;
-        let half_x = self.project.scene.perfboard_half_x();
-        let half_z = self.project.scene.perfboard_half_z();
-        let view_from_below = self.ws.camera.is_viewing_from_below();
-
-        // Compact Power-User Viewport Header Strip
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_value(&mut self.ws.tool_mode, ToolMode::Select, "[V] SEL")
-                .on_hover_text("Place, move (G/drag) and rotate (R) components only")
-                .changed()
-            {
-                self.ws.pending_wire_start = None;
-                self.ws.pending_trace_start = None;
-            }
-            if ui
-                .selectable_value(&mut self.ws.tool_mode, ToolMode::Use, "[U] USE")
-                .on_hover_text("Operate buttons & interactive components without moving or wiring")
-                .changed()
-            {
-                self.ws.pending_wire_start = None;
-                self.ws.pending_trace_start = None;
-                self.ws.grab_mode_component = None;
-                self.ws.dragging_comp_asset = None;
-            }
-            if ui
-                .selectable_value(&mut self.ws.tool_mode, ToolMode::Wire, "[W] WIRE")
-                .on_hover_text("Connect Dupont jumper wires between pins and free holes")
-                .changed()
-            {
-                self.ws.pending_trace_start = None;
-                self.ws.grab_mode_component = None;
-            }
-            if ui
-                .selectable_value(&mut self.ws.tool_mode, ToolMode::Solder, "[T] SOLDER")
-                .on_hover_text("Draw grey solder bridges manually between perfboard holes")
-                .changed()
-            {
-                self.ws.pending_wire_start = None;
-                self.ws.grab_mode_component = None;
-            }
-            ui.separator();
-            if ui.small_button("[0] ISO").clicked() {
-                self.ws.camera.reset_isometric();
-            }
-            if ui.small_button("[7] TOP").clicked() {
-                self.ws.camera.set_top_view();
-            }
-            if ui
-                .small_button("[9] BOT")
-                .on_hover_text("View underside of perfboard")
-                .clicked()
-            {
-                self.ws.camera.set_bottom_view();
-            }
-            if ui.small_button("[1] FRNT").clicked() {
-                self.ws.camera.set_front_view();
-            }
-            if ui.small_button("[3] SIDE").clicked() {
-                self.ws.camera.yaw = std::f32::consts::FRAC_PI_2;
-                self.ws.camera.pitch = 0.22;
-            }
-            ui.separator();
-            ui.toggle_value(&mut self.ws.show_pin_labels, "LBL [L]");
-            ui.toggle_value(&mut self.ws.show_hitboxes, "AABB [H]");
-            ui.separator();
-            for (name, rgb) in [
-                ("RED", [0.95, 0.24, 0.24]),
-                ("BLU", [0.28, 0.62, 0.98]),
-                ("GRN", [0.26, 0.85, 0.44]),
-                ("YLW", [0.96, 0.80, 0.22]),
-                ("BLK", [0.22, 0.22, 0.26]),
-            ] {
-                let c32 = Color32::from_rgb(
-                    (rgb[0] * 255.0) as u8,
-                    (rgb[1] * 255.0) as u8,
-                    (rgb[2] * 255.0) as u8,
-                );
-                let active = self.ws.wire_color_preset == rgb;
-                let btn = egui::Button::new(if active { "*" } else { " " })
-                    .min_size(Vec2::new(15.0, 15.0))
-                    .fill(c32);
-                if ui.add(btn).on_hover_text(name).clicked() {
-                    self.ws.wire_color_preset = rgb;
-                }
-            }
-            if self.ws.pending_wire_start.is_some() {
-                ui.separator();
-                ui.colored_label(Color32::from_rgb(255, 210, 70), "NET ROUTING ACTIVE [ESC CANCEL]");
-            } else if self.ws.pending_trace_start.is_some() {
-                ui.separator();
-                ui.colored_label(Color32::from_rgb(150, 225, 255), "SOLDER BRIDGE ACTIVE [ESC CANCEL]");
-            }
-        });
-
-        let avail = ui.available_size().max(Vec2::new(64.0, 64.0));
-        let (rect, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
-        let aspect = (rect.width() / rect.height()).max(0.1);
-
-        if response.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll.abs() > 0.1 {
-                self.ws.camera.zoom(scroll);
-            }
-        }
-        let shift_held = ui.input(|i| i.modifiers.shift);
-        if response.dragged_by(PointerButton::Middle) {
-            let d = response.drag_delta();
-            self.ws.camera.pan(d.x, d.y);
-        } else if response.dragged_by(PointerButton::Secondary) {
-            let d = response.drag_delta();
-            if shift_held {
-                self.ws.camera.pan(d.x, d.y);
-            } else {
-                self.ws.camera.orbit(d.x, d.y);
-            }
-        }
-
-        let mut cursor_plane_hit: Option<Vec3> = None;
-        self.ws.hovered_target = None;
-
-        if let Some(hover_pos) = response.hover_pos()
-            && rect.contains(hover_pos)
-        {
-            let uv = [
-                (hover_pos.x - rect.min.x) / rect.width(),
-                (hover_pos.y - rect.min.y) / rect.height(),
-            ];
-            let (ray_orig, ray_dir) = self.ws.camera.screen_to_ray(uv, aspect);
-            let plane_y = if view_from_below {
-                PERFBOARD_BOTTOM_Y
-            } else {
-                PERFBOARD_TOP_Y
-            };
-            cursor_plane_hit = ray_plane_y(ray_orig, ray_dir, plane_y);
-            self.ws.hovered_target = pick_scene(ray_orig, ray_dir, self.project, self.registry);
-
-            // Grab-Move (`G`) only active in Select mode
-            if self.ws.tool_mode == ToolMode::Select
-                && let Some(grab_id) = self.ws.grab_mode_component
-                && let Some(hit) = cursor_plane_hit
-                && let Some((cid, rot_deg)) = self
-                    .project
-                    .scene
-                    .components
-                    .iter()
-                    .find(|c| c.instance_id == grab_id)
-                    .map(|c| (c.comp_id.clone(), c.rotation_deg))
-            {
-                let cand = snap_perfboard_hole(hit, cols, rows);
-                if can_place_component(&cid, cand, rot_deg, Some(grab_id), self.project, self.registry)
-                    && let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == grab_id)
-                {
-                    inst.position = cand;
-                }
-            }
-
-            // Drag & Drop new component onto perfboard only in Select mode
-            if self.ws.tool_mode == ToolMode::Select
-                && let Some(comp_id) = self.ws.dragging_comp_asset.clone()
-                && ui.input(|i| i.pointer.any_released())
-                && let Some(hit) = cursor_plane_hit
-            {
-                if let Some(def) = self.registry.component(&comp_id) {
-                    let snapped = snap_perfboard_hole(hit, cols, rows);
-                    if can_place_component(&def.id, snapped, 0.0, None, self.project, self.registry) {
-                        self.undo_stack.push(self.project.scene.clone());
-                        let new_id = self.project.scene.add_component(&def.id, &def.name, snapped);
-                        self.ws.selected_component = Some(new_id);
-                        self.ws.status_message = format!("PLACED {} (#{new_id})", def.id);
-                    } else {
-                        self.ws.status_message = "AABB COLLISION BLOCKED".to_string();
-                    }
-                }
-                self.ws.dragging_comp_asset = None;
-            }
-        }
-
-        if response.drag_started_by(PointerButton::Primary)
-            && self.ws.tool_mode == ToolMode::Select
-            && let Some(PickTarget::ComponentBody { instance_id, .. }) = &self.ws.hovered_target
-        {
-            self.undo_stack.push(self.project.scene.clone());
-            self.ws.selected_component = Some(*instance_id);
-        }
-        if response.dragged_by(PointerButton::Primary)
-            && self.ws.tool_mode == ToolMode::Select
-            && let Some(sel_id) = self.ws.selected_component
-            && let Some(hit) = cursor_plane_hit
-            && matches!(self.ws.hovered_target, Some(PickTarget::ComponentBody { .. }) | None)
-            && let Some((cid, rot_deg)) = self
-                .project
-                .scene
-                .components
-                .iter()
-                .find(|c| c.instance_id == sel_id)
-                .map(|c| (c.comp_id.clone(), c.rotation_deg))
-        {
-            let cand = snap_perfboard_hole(hit, cols, rows);
-            if can_place_component(&cid, cand, rot_deg, Some(sel_id), self.project, self.registry)
-                && let Some(inst) = self.project.scene.components.iter_mut().find(|c| c.instance_id == sel_id)
-            {
-                inst.position = cand;
-            }
-        }
-
-        if response.clicked_by(PointerButton::Primary) {
-            match self.ws.tool_mode {
-                // SELECT MODE: place, select, move, rotate only — never draw wires or solder bridges
-                ToolMode::Select => {
-                    if self.ws.grab_mode_component.is_some() {
-                        self.ws.grab_mode_component = None;
-                        self.ws.status_message = "COMMIT TRANSFORM".to_string();
-                    } else if let Some(target) = self.ws.hovered_target.clone() {
-                        match target {
-                            PickTarget::ComponentBody { instance_id, .. }
-                            | PickTarget::ComponentPin { instance_id, .. } => {
-                                self.ws.selected_component = Some(instance_id);
-                                self.ws.selected_board_pin = None;
-                                self.ws.selected_wire = None;
-                                self.ws.selected_trace = None;
-                            }
-                            PickTarget::BoardPin { pin_id, .. } => {
-                                self.ws.selected_board_pin = Some(pin_id);
-                                self.ws.selected_component = None;
-                                self.ws.selected_wire = None;
-                                self.ws.selected_trace = None;
-                            }
-                            PickTarget::Wire { wire_id, .. } => {
-                                self.ws.selected_wire = Some(wire_id);
-                                self.ws.selected_component = None;
-                                self.ws.selected_board_pin = None;
-                                self.ws.selected_trace = None;
-                                self.ws.status_message = format!("SELECTED NET WIRE #{wire_id}");
-                            }
-                            PickTarget::SolderTrace { trace_id, .. } => {
-                                self.ws.selected_trace = Some(trace_id);
-                                self.ws.selected_wire = None;
-                                self.ws.selected_component = None;
-                                self.ws.selected_board_pin = None;
-                                self.ws.status_message = format!("SELECTED SOLDER BRIDGE #{trace_id}");
-                            }
-                        }
-                    } else {
-                        self.ws.clear_selection();
-                    }
-                }
-
-                // USE MODE: interact ONLY with buttons and interactive components (no moving, no wiring, no deleting)
-                ToolMode::Use => {
-                    if let Some(
-                        PickTarget::ComponentBody { instance_id, .. }
-                        | PickTarget::ComponentPin { instance_id, .. },
-                    ) = self.ws.hovered_target.clone()
-                    {
-                        let mut toggled: Option<(String, bool)> = None;
-                        let mut readonly_label: Option<String> = None;
-                        if let Some(inst) = self
-                            .project
-                            .scene
-                            .components
-                            .iter_mut()
-                            .find(|c| c.instance_id == instance_id)
-                            && let Some(def) = self.registry.component(&inst.comp_id)
-                        {
-                            if def.sim.kind == SimType::Button {
-                                inst.pressed = !inst.pressed;
-                                toggled = Some((inst.label.clone(), inst.pressed));
-                            } else {
-                                readonly_label = Some(inst.label.clone());
-                            }
-                        }
-                        if let Some((label, pressed)) = toggled {
-                            self.sim.solve_circuit(self.project, self.registry);
-                            self.ws.status_message = format!(
-                                "{label} -> {}",
-                                if pressed { "PRESSED" } else { "RELEASED" }
-                            );
-                        } else if let Some(label) = readonly_label {
-                            self.ws.status_message = format!("USE: {label} (read-only)");
-                        }
-                    }
-                }
-
-                // SOLDER MODE: manually draw grey solder bridges between perfboard holes
-                ToolMode::Solder => {
-                    if let Some(hit) = cursor_plane_hit
-                        && hit.x.abs() <= half_x
-                        && hit.z.abs() <= half_z
-                    {
-                        let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
-                        let bottom_side = view_from_below;
-                        if let Some((shx, shz, s_bottom)) = self.ws.pending_trace_start.take() {
-                            if (shx, shz) != (hx, hz) {
-                                self.undo_stack.push(self.project.scene.clone());
-                                if let Some(tid) =
-                                    self.project.scene.add_trace((shx, shz), (hx, hz), s_bottom)
-                                {
-                                    self.ws.selected_trace = Some(tid);
-                                    self.sim.solve_circuit(self.project, self.registry);
-                                    self.ws.status_message = format!(
-                                        "SOLDER BRIDGE #{tid} [{shx:+},{shz:+}] -> [{hx:+},{hz:+}]"
-                                    );
-                                }
-                            }
-                        } else {
-                            self.ws.pending_trace_start = Some((hx, hz, bottom_side));
-                            self.ws.selected_component = None;
-                            self.ws.selected_board_pin = None;
-                            self.ws.selected_wire = None;
-                            self.ws.status_message =
-                                format!("SOLDER START [{hx:+},{hz:+}] -> SELECT TARGET HOLE");
-                        }
-                    } else if let Some(PickTarget::SolderTrace { trace_id, .. }) =
-                        self.ws.hovered_target
-                    {
-                        self.ws.selected_trace = Some(trace_id);
-                        self.ws.status_message = format!("SELECTED SOLDER BRIDGE #{trace_id}");
-                    } else {
-                        self.ws.pending_trace_start = None;
-                    }
-                }
-
-                // WIRE MODE: connect Dupont jumper cables between board/header pins and free perfboard holes
-                ToolMode::Wire => {
-                    if let Some(target) = self.ws.hovered_target.clone() {
-                        if let Some(ep) = target.as_wire_endpoint() {
-                            if is_through_hole_component_pin(&ep, self.project, self.registry) {
-                                self.ws.status_message =
-                                    "THT LEAD UNDER COMPONENT: PLUG INTO FREE HOLE & USE SOLDER [T]"
-                                        .to_string();
-                            } else if let Some(start_ep) = self.ws.pending_wire_start.take() {
-                                if start_ep != ep {
-                                    if !can_place_wire_endpoint(&ep, self.project, self.registry) {
-                                        self.ws.status_message =
-                                            "TARGET PIN BLOCKED BY HITBOX".to_string();
-                                    } else {
-                                        self.undo_stack.push(self.project.scene.clone());
-                                        if let Some(wid) = self.project.scene.add_wire(
-                                            start_ep,
-                                            ep,
-                                            self.ws.wire_color_preset,
-                                        ) {
-                                            self.ws.selected_wire = Some(wid);
-                                            self.sim.solve_circuit(self.project, self.registry);
-                                            self.ws.status_message =
-                                                format!("NET WIRE #{wid} CREATED");
-                                        }
-                                    }
-                                }
-                            } else {
-                                if let PickTarget::BoardPin { pin_id, .. } = target {
-                                    self.ws.selected_board_pin = Some(pin_id);
-                                }
-                                self.ws.pending_wire_start = Some(ep);
-                                self.ws.status_message = "SELECT TARGET PIN OR HOLE".to_string();
-                            }
-                        } else if let PickTarget::Wire { wire_id, .. } = target {
-                            self.ws.selected_wire = Some(wire_id);
-                            self.ws.status_message = format!("SELECTED NET WIRE #{wire_id}");
-                        }
-                    } else if let Some(hit) = cursor_plane_hit
-                        && hit.x.abs() <= half_x
-                        && hit.z.abs() <= half_z
-                    {
-                        let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
-                        let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
-                        if !can_place_wire_endpoint(&hole_ep, self.project, self.registry) {
-                            self.ws.status_message = "HOLE OCCUPIED BY HITBOX".to_string();
-                        } else if let Some(start_ep) = self.ws.pending_wire_start.take() {
-                            if start_ep != hole_ep {
-                                self.undo_stack.push(self.project.scene.clone());
-                                if let Some(wid) = self.project.scene.add_wire(
-                                    start_ep,
-                                    hole_ep,
-                                    self.ws.wire_color_preset,
-                                ) {
-                                    self.ws.selected_wire = Some(wid);
-                                    self.sim.solve_circuit(self.project, self.registry);
-                                    self.ws.status_message =
-                                        format!("NET WIRE #{wid} -> HOLE [{hx:+},{hz:+}]");
-                                }
-                            }
-                        } else {
-                            self.ws.pending_wire_start = Some(hole_ep);
-                            self.ws.status_message =
-                                format!("START HOLE [{hx:+},{hz:+}] -> SELECT TARGET");
-                        }
-                    } else {
-                        self.ws.pending_wire_start = None;
-                    }
-                }
-            }
-        }
-
-        let ppp = ui.ctx().pixels_per_point();
-        let target_px = [
-            (rect.width() * ppp).round() as u32,
-            (rect.height() * ppp).round() as u32,
-        ];
-
-        if let (Some(rs), Some(vp)) = (self.render_state, self.viewport_renderer.as_deref_mut()) {
-            let params = SceneRenderParams {
-                project: self.project,
-                registry: self.registry,
-                sim: self.sim,
-                pin_analysis: self.pin_analysis,
-                hovered: self.ws.hovered_target.as_ref(),
-                selected_component: self.ws.selected_component,
-                selected_board_pin: self.ws.selected_board_pin,
-                selected_wire: self.ws.selected_wire,
-                selected_trace: self.ws.selected_trace,
-                pending_wire_start: self.ws.pending_wire_start.as_ref(),
-                pending_trace_start: self.ws.pending_trace_start,
-                cursor_world_on_plane: cursor_plane_hit,
-                view_from_below,
-                pulse_phase: self.ws.pulse_phase,
-                show_hitboxes: self.ws.show_hitboxes,
-            };
-            vp.render_frame(rs, target_px, &self.ws.camera, &params);
-            ui.painter().image(
-                vp.texture_id(),
-                rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-
-        let painter = ui.painter_at(rect);
-
-        // 3D Projected Pin Labels (compact 8.8pt CAD monospace)
-        if self.ws.show_pin_labels
-            && let Some(board) = self.registry.board(&self.project.scene.board_id)
-        {
-            for pin in &board.pins {
-                if let Some(anchor) = board.pin_anchor(pin)
-                    && let Some((uv, dist)) = self.ws.camera.project_to_uv(anchor.position() + Vec3::Y * 0.0014, aspect)
-                    && dist < 0.145
-                {
-                    let sp = Pos2::new(rect.min.x + uv.x * rect.width(), rect.min.y + uv.y * rect.height());
-                    painter.text(
-                        sp,
-                        Align2::CENTER_BOTTOM,
-                        &pin.name,
-                        FontId::monospace(8.8),
-                        Color32::from_rgba_unmultiplied(218, 226, 238, 200),
-                    );
-                }
-            }
-        }
-
-        for inst in &self.project.scene.components {
-            if let Some(st) = self.sim.component_states.get(&inst.instance_id)
-                && let Some(badge) = &st.active_label
-                && let Some((uv, _)) = self.ws.camera.project_to_uv(Vec3::from_array(inst.position) + Vec3::Y * 0.015, aspect)
-            {
-                let sp = Pos2::new(rect.min.x + uv.x * rect.width(), rect.min.y + uv.y * rect.height());
-                painter.text(sp, Align2::CENTER_BOTTOM, badge, FontId::monospace(9.8), Color32::from_rgb(120, 245, 168));
-            }
-        }
-
-        // Blender-style 3D Orientation Axis Gizmo in top-right of viewport
-        paint_3d_axis_gizmo(&painter, rect, &self.ws.camera);
-
-        // Crisp CAD telemetry strip in bottom-left of viewport
-        let grid_str = cursor_plane_hit
-            .filter(|h| h.x.abs() <= half_x && h.z.abs() <= half_z)
-            .map(|h| {
-                let (hx, hz) = snap_perfboard_hole_coords(h, cols, rows);
-                format!("PAD [{hx:+03},{hz:+03}] ({:.1},{:.1}mm)", hx as f32 * 2.54, hz as f32 * 2.54)
-            })
-            .unwrap_or_else(|| "PAD [---,---]".to_string());
-        let tool_str = match self.ws.tool_mode {
-            ToolMode::Select => "SELECT",
-            ToolMode::Use => "USE",
-            ToolMode::Wire => "WIRE",
-            ToolMode::Solder => "SOLDER",
-        };
-        let side_str = if view_from_below { "BOT" } else { "TOP" };
-        painter.text(
-            rect.left_bottom() + Vec2::new(8.0, -6.0),
-            Align2::LEFT_BOTTOM,
-            format!(
-                "{grid_str}  |  SIDE: {side_str}  |  GRID {cols}x{rows} (2.54mm)  |  CAM {:.0}mm  |  MODE: {tool_str}",
-                self.ws.camera.distance * 1000.0
-            ),
-            FontId::monospace(9.8),
-            Color32::from_rgba_unmultiplied(178, 186, 200, 215),
+        show_3d_viewport_panel(
+            ui,
+            self.ws,
+            self.render_state,
+            self.viewport_renderer.as_deref_mut(),
+            self.project,
+            self.registry,
+            self.sim,
+            self.undo_stack,
+            self.pin_analysis,
+            ViewportSlot::Main,
         );
-
-        if self.ws.dragging_comp_asset.is_some() {
-            painter.rect_stroke(rect.shrink(1.0), 2.0, Stroke::new(1.5, theme::ACCENT_HOVER), egui::StrokeKind::Inside);
-        }
-
-        if let Some(target) = &self.ws.hovered_target {
-            match target {
-                PickTarget::BoardPin { pin_id, .. } => {
-                    if let Some(board) = self.registry.board(&self.project.scene.board_id)
-                        && let Some(pin) = board.find_pin(*pin_id)
-                    {
-                        let lvl = self.sim.pin_states.get(pin_id).map(|s| s.level * board.power.logic_v).unwrap_or(0.0);
-                        response.on_hover_ui_at_pointer(|ui| {
-                            ui.monospace(format!("{} [ID {}] | {:.2}V", pin.name, pin.id, lvl));
-                            ui.small(pin.functions.join(" / "));
-                        });
-                    }
-                }
-                PickTarget::ComponentPin { instance_id, pin_id, .. } => {
-                    if let Some(inst) = self.project.scene.components.iter().find(|c| c.instance_id == *instance_id)
-                        && let Some(def) = self.registry.component(&inst.comp_id)
-                        && let Some(cp) = def.find_pin(pin_id)
-                    {
-                        response.on_hover_ui_at_pointer(|ui| {
-                            ui.monospace(format!("{} :: {}", inst.label, cp.name));
-                        });
-                    }
-                }
-                PickTarget::ComponentBody { instance_id, .. } => {
-                    if let Some(inst) = self.project.scene.components.iter().find(|c| c.instance_id == *instance_id) {
-                        response.on_hover_ui_at_pointer(|ui| {
-                            ui.monospace(format!("#{} {} ({})", inst.instance_id, inst.label, inst.comp_id));
-                        });
-                    }
-                }
-                PickTarget::Wire { wire_id, .. } => {
-                    if let Some(wire) = self.project.scene.wires.iter().find(|w| w.id == *wire_id) {
-                        response.on_hover_ui_at_pointer(|ui| {
-                            ui.monospace(format!(
-                                "NET WIRE #{} [{} -> {}]",
-                                wire.id,
-                                fmt_endpoint(&wire.from),
-                                fmt_endpoint(&wire.to)
-                            ));
-                        });
-                    }
-                }
-                PickTarget::SolderTrace { trace_id, .. } => {
-                    if let Some(tr) = self.project.scene.traces.iter().find(|t| t.id == *trace_id) {
-                        response.on_hover_ui_at_pointer(|ui| {
-                            let side = if tr.bottom_side { "BOT" } else { "TOP" };
-                            ui.monospace(format!(
-                                "SOLDER BRIDGE #{} [{side}] ({:+},{:+}) -> ({:+},{:+})",
-                                tr.id, tr.from_hx, tr.from_hz, tr.to_hx, tr.to_hz
-                            ));
-                        });
-                    }
-                }
-            }
-        }
     }
 
     fn ui_inspector(&mut self, ui: &mut Ui) {
@@ -1670,6 +1229,675 @@ impl TpcbTabViewer<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn show_3d_viewport_panel(
+    ui: &mut Ui,
+    ws: &mut WorkspaceUi,
+    render_state: Option<&RenderState>,
+    viewport_renderer: Option<&mut ViewportRenderer>,
+    project: &mut Project,
+    registry: &AssetRegistry,
+    sim: &mut SimEngine,
+    undo_stack: &mut UndoStack<SceneState>,
+    pin_analysis: &PinAnalysis,
+    slot: ViewportSlot,
+) {
+    let is_bottom_win = slot == ViewportSlot::Bottom;
+    let cols = project.scene.perfboard_cols;
+    let rows = project.scene.perfboard_rows;
+    let half_x = project.scene.perfboard_half_x();
+    let half_z = project.scene.perfboard_half_z();
+
+    // Compact Power-User Viewport Header Strip
+    ui.horizontal(|ui| {
+        if ui
+            .selectable_value(&mut ws.tool_mode, ToolMode::Select, "[V] SEL")
+            .on_hover_text("Place, move (G/drag) and rotate (R) components only")
+            .changed()
+        {
+            ws.pending_wire_start = None;
+            ws.pending_trace_start = None;
+        }
+        if ui
+            .selectable_value(&mut ws.tool_mode, ToolMode::Use, "[U] USE")
+            .on_hover_text("Operate buttons & interactive components without moving or wiring")
+            .changed()
+        {
+            ws.pending_wire_start = None;
+            ws.pending_trace_start = None;
+            ws.grab_mode_component = None;
+            ws.dragging_comp_asset = None;
+        }
+        if ui
+            .selectable_value(&mut ws.tool_mode, ToolMode::Wire, "[W] WIRE")
+            .on_hover_text("Connect Dupont jumper wires between pins and free holes")
+            .changed()
+        {
+            ws.pending_trace_start = None;
+            ws.grab_mode_component = None;
+        }
+        if ui
+            .selectable_value(&mut ws.tool_mode, ToolMode::Solder, "[T] SOLDER")
+            .on_hover_text("Draw grey solder bridges manually between perfboard holes")
+            .changed()
+        {
+            ws.pending_wire_start = None;
+            ws.grab_mode_component = None;
+        }
+        ui.separator();
+        if is_bottom_win {
+            if ui
+                .small_button("RESET 2D")
+                .on_hover_text("Reset 2D view and pan to center")
+                .clicked()
+            {
+                ws.bottom_camera = OrbitCamera::bottom_default();
+            }
+            ui.toggle_value(&mut ws.show_hitboxes, "AABB [H]");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("CLOSE").clicked() {
+                    ws.bottom_viewport_open = false;
+                }
+                ui.colored_label(Color32::from_rgb(130, 195, 255), "2D UNDERSIDE");
+            });
+        } else {
+            if ui.small_button("[0] ISO").clicked() {
+                ws.camera.reset_isometric();
+            }
+            if ui.small_button("[7] TOP").clicked() {
+                ws.camera.set_top_view();
+            }
+            if ui
+                .small_button("[9] BOT")
+                .on_hover_text("View underside of perfboard")
+                .clicked()
+            {
+                ws.camera.set_bottom_view();
+            }
+            if ui.small_button("[1] FRNT").clicked() {
+                ws.camera.set_front_view();
+            }
+            if ui.small_button("[3] SIDE").clicked() {
+                ws.camera.yaw = std::f32::consts::FRAC_PI_2;
+                ws.camera.pitch = 0.22;
+            }
+            ui.separator();
+            ui.toggle_value(&mut ws.show_pin_labels, "LBL [L]");
+            ui.toggle_value(&mut ws.show_hitboxes, "AABB [H]");
+            ui.separator();
+            for (name, rgb) in [
+                ("RED", [0.95, 0.24, 0.24]),
+                ("BLU", [0.28, 0.62, 0.98]),
+                ("GRN", [0.26, 0.85, 0.44]),
+                ("YLW", [0.96, 0.80, 0.22]),
+                ("BLK", [0.22, 0.22, 0.26]),
+            ] {
+                let c32 = Color32::from_rgb(
+                    (rgb[0] * 255.0) as u8,
+                    (rgb[1] * 255.0) as u8,
+                    (rgb[2] * 255.0) as u8,
+                );
+                let active = ws.wire_color_preset == rgb;
+                let btn = egui::Button::new(if active { "*" } else { " " })
+                    .min_size(Vec2::new(15.0, 15.0))
+                    .fill(c32);
+                if ui.add(btn).on_hover_text(name).clicked() {
+                    ws.wire_color_preset = rgb;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let lbl = if ws.bottom_viewport_open {
+                    "BOT WIN [ON]"
+                } else {
+                    "+ BOT WIN"
+                };
+                if ui
+                    .selectable_label(ws.bottom_viewport_open, lbl)
+                    .on_hover_text("Open a separate window showing only the underside of the perfboard")
+                    .clicked()
+                {
+                    ws.bottom_viewport_open = !ws.bottom_viewport_open;
+                }
+            });
+        }
+    });
+
+    let avail = ui.available_size().max(Vec2::new(64.0, 64.0));
+    let (rect, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
+    let aspect = (rect.width() / rect.height()).max(0.1);
+
+    let cam = if is_bottom_win {
+        &mut ws.bottom_camera
+    } else {
+        &mut ws.camera
+    };
+
+    if response.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll.abs() > 0.1 {
+            cam.zoom(scroll);
+        }
+    }
+    let shift_held = ui.input(|i| i.modifiers.shift);
+    if response.dragged_by(PointerButton::Middle) {
+        let d = response.drag_delta();
+        cam.pan(d.x, d.y);
+    } else if response.dragged_by(PointerButton::Secondary) {
+        let d = response.drag_delta();
+        if shift_held || is_bottom_win {
+            cam.pan(d.x, d.y);
+        } else {
+            cam.orbit(d.x, d.y);
+        }
+    }
+
+    let view_from_below = is_bottom_win || cam.is_viewing_from_below();
+    let cam_snapshot = cam.clone();
+
+    let mut cursor_plane_hit: Option<Vec3> = None;
+    let hovered_slot = if is_bottom_win {
+        &mut ws.hovered_target_bottom
+    } else {
+        &mut ws.hovered_target
+    };
+    *hovered_slot = None;
+
+    if let Some(hover_pos) = response.hover_pos()
+        && rect.contains(hover_pos)
+    {
+        let uv = [
+            (hover_pos.x - rect.min.x) / rect.width(),
+            (hover_pos.y - rect.min.y) / rect.height(),
+        ];
+        let (ray_orig, ray_dir) = cam_snapshot.screen_to_ray(uv, aspect);
+        let plane_y = if view_from_below {
+            PERFBOARD_BOTTOM_Y
+        } else {
+            PERFBOARD_TOP_Y
+        };
+        cursor_plane_hit = ray_plane_y(ray_orig, ray_dir, plane_y);
+        *hovered_slot = pick_scene(ray_orig, ray_dir, project, registry);
+
+        // Grab-Move (`G`) only active in Select mode
+        if ws.tool_mode == ToolMode::Select
+            && let Some(grab_id) = ws.grab_mode_component
+            && let Some(hit) = cursor_plane_hit
+            && let Some((cid, rot_deg)) = project
+                .scene
+                .components
+                .iter()
+                .find(|c| c.instance_id == grab_id)
+                .map(|c| (c.comp_id.clone(), c.rotation_deg))
+        {
+            let cand = snap_perfboard_hole(hit, cols, rows);
+            if can_place_component(&cid, cand, rot_deg, Some(grab_id), project, registry)
+                && let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == grab_id)
+            {
+                inst.position = cand;
+            }
+        }
+
+        // Drag & Drop new component onto perfboard only in Select mode
+        if ws.tool_mode == ToolMode::Select
+            && let Some(comp_id) = ws.dragging_comp_asset.clone()
+            && ui.input(|i| i.pointer.any_released())
+            && let Some(hit) = cursor_plane_hit
+        {
+            if let Some(def) = registry.component(&comp_id) {
+                let snapped = snap_perfboard_hole(hit, cols, rows);
+                if can_place_component(&def.id, snapped, 0.0, None, project, registry) {
+                    undo_stack.push(project.scene.clone());
+                    let new_id = project.scene.add_component(&def.id, &def.name, snapped);
+                    ws.selected_component = Some(new_id);
+                    ws.status_message = format!("PLACED {} (#{new_id})", def.id);
+                } else {
+                    ws.status_message = "AABB COLLISION BLOCKED".to_string();
+                }
+            }
+            ws.dragging_comp_asset = None;
+        }
+    }
+
+    let hovered_snapshot = hovered_slot.clone();
+
+    if response.drag_started_by(PointerButton::Primary)
+        && ws.tool_mode == ToolMode::Select
+        && let Some(PickTarget::ComponentBody { instance_id, .. }) = &hovered_snapshot
+    {
+        undo_stack.push(project.scene.clone());
+        ws.selected_component = Some(*instance_id);
+    }
+    if response.dragged_by(PointerButton::Primary)
+        && ws.tool_mode == ToolMode::Select
+        && let Some(sel_id) = ws.selected_component
+        && let Some(hit) = cursor_plane_hit
+        && matches!(hovered_snapshot, Some(PickTarget::ComponentBody { .. }) | None)
+        && let Some((cid, rot_deg)) = project
+            .scene
+            .components
+            .iter()
+            .find(|c| c.instance_id == sel_id)
+            .map(|c| (c.comp_id.clone(), c.rotation_deg))
+    {
+        let cand = snap_perfboard_hole(hit, cols, rows);
+        if can_place_component(&cid, cand, rot_deg, Some(sel_id), project, registry)
+            && let Some(inst) = project.scene.components.iter_mut().find(|c| c.instance_id == sel_id)
+        {
+            inst.position = cand;
+        }
+    }
+
+    if response.clicked_by(PointerButton::Primary) {
+        match ws.tool_mode {
+            // SELECT MODE: place, select, move, rotate only — never draw wires or solder bridges
+            ToolMode::Select => {
+                if ws.grab_mode_component.is_some() {
+                    ws.grab_mode_component = None;
+                    ws.status_message = "COMMIT TRANSFORM".to_string();
+                } else if let Some(target) = hovered_snapshot.clone() {
+                    match target {
+                        PickTarget::ComponentBody { instance_id, .. }
+                        | PickTarget::ComponentPin { instance_id, .. } => {
+                            ws.selected_component = Some(instance_id);
+                            ws.selected_board_pin = None;
+                            ws.selected_wire = None;
+                            ws.selected_trace = None;
+                        }
+                        PickTarget::BoardPin { pin_id, .. } => {
+                            ws.selected_board_pin = Some(pin_id);
+                            ws.selected_component = None;
+                            ws.selected_wire = None;
+                            ws.selected_trace = None;
+                        }
+                        PickTarget::Wire { wire_id, .. } => {
+                            ws.selected_wire = Some(wire_id);
+                            ws.selected_component = None;
+                            ws.selected_board_pin = None;
+                            ws.selected_trace = None;
+                            ws.status_message = format!("SELECTED NET WIRE #{wire_id}");
+                        }
+                        PickTarget::SolderTrace { trace_id, .. } => {
+                            ws.selected_trace = Some(trace_id);
+                            ws.selected_wire = None;
+                            ws.selected_component = None;
+                            ws.selected_board_pin = None;
+                            ws.status_message = format!("SELECTED SOLDER BRIDGE #{trace_id}");
+                        }
+                    }
+                } else {
+                    ws.clear_selection();
+                }
+            }
+
+            // USE MODE: interact ONLY with buttons and interactive components (no moving, no wiring, no deleting)
+            ToolMode::Use => {
+                if let Some(
+                    PickTarget::ComponentBody { instance_id, .. }
+                    | PickTarget::ComponentPin { instance_id, .. },
+                ) = hovered_snapshot.clone()
+                {
+                    let mut toggled: Option<(String, bool)> = None;
+                    let mut readonly_label: Option<String> = None;
+                    if let Some(inst) = project
+                        .scene
+                        .components
+                        .iter_mut()
+                        .find(|c| c.instance_id == instance_id)
+                        && let Some(def) = registry.component(&inst.comp_id)
+                    {
+                        if def.sim.kind == SimType::Button {
+                            inst.pressed = !inst.pressed;
+                            toggled = Some((inst.label.clone(), inst.pressed));
+                        } else {
+                            readonly_label = Some(inst.label.clone());
+                        }
+                    }
+                    if let Some((label, pressed)) = toggled {
+                        sim.solve_circuit(project, registry);
+                        ws.status_message = format!(
+                            "{label} -> {}",
+                            if pressed { "PRESSED" } else { "RELEASED" }
+                        );
+                    } else if let Some(label) = readonly_label {
+                        ws.status_message = format!("USE: {label} (read-only)");
+                    }
+                }
+            }
+
+            // SOLDER MODE: manually draw grey solder bridges between perfboard holes
+            ToolMode::Solder => {
+                if let Some(hit) = cursor_plane_hit
+                    && hit.x.abs() <= half_x
+                    && hit.z.abs() <= half_z
+                {
+                    let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
+                    let bottom_side = view_from_below;
+                    if let Some((shx, shz, s_bottom)) = ws.pending_trace_start.take() {
+                        if (shx, shz) != (hx, hz) {
+                            undo_stack.push(project.scene.clone());
+                            if let Some(tid) = project.scene.add_trace((shx, shz), (hx, hz), s_bottom) {
+                                ws.selected_trace = Some(tid);
+                                sim.solve_circuit(project, registry);
+                                ws.status_message = format!(
+                                    "SOLDER BRIDGE #{tid} [{shx:+},{shz:+}] -> [{hx:+},{hz:+}]"
+                                );
+                            }
+                        }
+                    } else {
+                        ws.pending_trace_start = Some((hx, hz, bottom_side));
+                        ws.selected_component = None;
+                        ws.selected_board_pin = None;
+                        ws.selected_wire = None;
+                        ws.status_message =
+                            format!("SOLDER START [{hx:+},{hz:+}] -> SELECT TARGET HOLE");
+                    }
+                } else if let Some(PickTarget::SolderTrace { trace_id, .. }) = hovered_snapshot {
+                    ws.selected_trace = Some(trace_id);
+                    ws.status_message = format!("SELECTED SOLDER BRIDGE #{trace_id}");
+                } else {
+                    ws.pending_trace_start = None;
+                }
+            }
+
+            // WIRE MODE: connect Dupont jumper cables between board/header pins and free perfboard holes
+            ToolMode::Wire => {
+                if let Some(target) = hovered_snapshot.clone() {
+                    if let Some(ep) = target.as_wire_endpoint() {
+                        if is_through_hole_component_pin(&ep, project, registry) {
+                            ws.status_message =
+                                "THT LEAD UNDER COMPONENT: PLUG INTO FREE HOLE & USE SOLDER [T]"
+                                    .to_string();
+                        } else if let Some(start_ep) = ws.pending_wire_start.take() {
+                            if start_ep != ep {
+                                if !can_place_wire_endpoint(&ep, project, registry) {
+                                    ws.status_message = "TARGET PIN BLOCKED BY HITBOX".to_string();
+                                } else {
+                                    undo_stack.push(project.scene.clone());
+                                    if let Some(wid) =
+                                        project.scene.add_wire(start_ep, ep, ws.wire_color_preset)
+                                    {
+                                        ws.selected_wire = Some(wid);
+                                        sim.solve_circuit(project, registry);
+                                        ws.status_message = format!("NET WIRE #{wid} CREATED");
+                                    }
+                                }
+                            }
+                        } else {
+                            if let PickTarget::BoardPin { pin_id, .. } = target {
+                                ws.selected_board_pin = Some(pin_id);
+                            }
+                            ws.pending_wire_start = Some(ep);
+                            ws.status_message = "SELECT TARGET PIN OR HOLE".to_string();
+                        }
+                    } else if let PickTarget::Wire { wire_id, .. } = target {
+                        ws.selected_wire = Some(wire_id);
+                        ws.status_message = format!("SELECTED NET WIRE #{wire_id}");
+                    }
+                } else if let Some(hit) = cursor_plane_hit
+                    && hit.x.abs() <= half_x
+                    && hit.z.abs() <= half_z
+                {
+                    let (hx, hz) = snap_perfboard_hole_coords(hit, cols, rows);
+                    let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                    if !can_place_wire_endpoint(&hole_ep, project, registry) {
+                        ws.status_message = "HOLE OCCUPIED BY HITBOX".to_string();
+                    } else if let Some(start_ep) = ws.pending_wire_start.take() {
+                        if start_ep != hole_ep {
+                            undo_stack.push(project.scene.clone());
+                            if let Some(wid) =
+                                project.scene.add_wire(start_ep, hole_ep, ws.wire_color_preset)
+                            {
+                                ws.selected_wire = Some(wid);
+                                sim.solve_circuit(project, registry);
+                                ws.status_message =
+                                    format!("NET WIRE #{wid} -> HOLE [{hx:+},{hz:+}]");
+                            }
+                        }
+                    } else {
+                        ws.pending_wire_start = Some(hole_ep);
+                        ws.status_message = format!("START HOLE [{hx:+},{hz:+}] -> SELECT TARGET");
+                    }
+                } else {
+                    ws.pending_wire_start = None;
+                }
+            }
+        }
+    }
+
+    if is_bottom_win
+        && (response.clicked() || response.dragged() || ws.pending_trace_start.is_some())
+    {
+        ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    let ppp = ui.ctx().pixels_per_point();
+    let target_px = [
+        (rect.width() * ppp).round() as u32,
+        (rect.height() * ppp).round() as u32,
+    ];
+
+    if let (Some(rs), Some(vp)) = (render_state, viewport_renderer) {
+        let params = SceneRenderParams {
+            project,
+            registry,
+            sim,
+            pin_analysis,
+            hovered: hovered_snapshot.as_ref(),
+            selected_component: ws.selected_component,
+            selected_board_pin: ws.selected_board_pin,
+            selected_wire: ws.selected_wire,
+            selected_trace: ws.selected_trace,
+            pending_wire_start: ws.pending_wire_start.as_ref(),
+            pending_trace_start: ws.pending_trace_start,
+            cursor_world_on_plane: cursor_plane_hit,
+            view_from_below,
+            pulse_phase: ws.pulse_phase,
+            show_hitboxes: ws.show_hitboxes,
+        };
+        vp.render_frame_slot(slot, rs, target_px, &cam_snapshot, &params);
+        ui.painter().image(
+            vp.texture_id_for(slot),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+
+    let painter = ui.painter_at(rect);
+
+    // 3D Projected Pin Labels (top view only, compact 8.8pt CAD monospace)
+    if !is_bottom_win
+        && ws.show_pin_labels
+        && let Some(board) = registry.board(&project.scene.board_id)
+    {
+        for pin in &board.pins {
+            if let Some(anchor) = board.pin_anchor(pin)
+                && let Some((uv, dist)) =
+                    cam_snapshot.project_to_uv(anchor.position() + Vec3::Y * 0.0014, aspect)
+                && dist < 0.145
+            {
+                let sp = Pos2::new(
+                    rect.min.x + uv.x * rect.width(),
+                    rect.min.y + uv.y * rect.height(),
+                );
+                painter.text(
+                    sp,
+                    Align2::CENTER_BOTTOM,
+                    &pin.name,
+                    FontId::monospace(8.8),
+                    Color32::from_rgba_unmultiplied(218, 226, 238, 200),
+                );
+            }
+        }
+    }
+
+    if !is_bottom_win {
+        for inst in &project.scene.components {
+            if let Some(st) = sim.component_states.get(&inst.instance_id)
+                && let Some(badge) = &st.active_label
+                && let Some((uv, _)) = cam_snapshot
+                    .project_to_uv(Vec3::from_array(inst.position) + Vec3::Y * 0.015, aspect)
+            {
+                let sp = Pos2::new(
+                    rect.min.x + uv.x * rect.width(),
+                    rect.min.y + uv.y * rect.height(),
+                );
+                painter.text(
+                    sp,
+                    Align2::CENTER_BOTTOM,
+                    badge,
+                    FontId::monospace(9.8),
+                    Color32::from_rgb(120, 245, 168),
+                );
+            }
+        }
+    }
+
+    // Active mode indicator in top-left of canvas so it never squeezes the header bar
+    if ws.pending_wire_start.is_some() {
+        painter.text(
+            rect.left_top() + Vec2::new(8.0, 6.0),
+            Align2::LEFT_TOP,
+            "NET ROUTING ACTIVE [ESC CANCEL]",
+            FontId::monospace(9.8),
+            Color32::from_rgb(255, 210, 70),
+        );
+    } else if ws.pending_trace_start.is_some() {
+        painter.text(
+            rect.left_top() + Vec2::new(8.0, 6.0),
+            Align2::LEFT_TOP,
+            "SOLDER BRIDGE ACTIVE [ESC CANCEL]",
+            FontId::monospace(9.8),
+            Color32::from_rgb(150, 225, 255),
+        );
+    }
+
+    // Blender-style 3D Orientation Axis Gizmo in top-right of viewport
+    paint_3d_axis_gizmo(&painter, rect, &cam_snapshot);
+
+    // Crisp CAD telemetry strip in bottom-left of viewport
+    let grid_str = cursor_plane_hit
+        .filter(|h| h.x.abs() <= half_x && h.z.abs() <= half_z)
+        .map(|h| {
+            let (hx, hz) = snap_perfboard_hole_coords(h, cols, rows);
+            format!(
+                "PAD [{hx:+03},{hz:+03}] ({:.1},{:.1}mm)",
+                hx as f32 * 2.54,
+                hz as f32 * 2.54
+            )
+        })
+        .unwrap_or_else(|| "PAD [---,---]".to_string());
+    let tool_str = match ws.tool_mode {
+        ToolMode::Select => "SELECT",
+        ToolMode::Use => "USE",
+        ToolMode::Wire => "WIRE",
+        ToolMode::Solder => "SOLDER",
+    };
+    let side_str = if is_bottom_win {
+        "BOT 2D"
+    } else if view_from_below {
+        "BOT"
+    } else {
+        "TOP"
+    };
+    let zoom_info = if cam_snapshot.orthographic {
+        format!("SCALE {:.1}x", 0.048 / cam_snapshot.ortho_half_h.max(0.001))
+    } else {
+        format!("CAM {:.0}mm", cam_snapshot.distance * 1000.0)
+    };
+    painter.text(
+        rect.left_bottom() + Vec2::new(8.0, -6.0),
+        Align2::LEFT_BOTTOM,
+        format!(
+            "{grid_str}  |  SIDE: {side_str}  |  GRID {cols}x{rows} (2.54mm)  |  {zoom_info}  |  MODE: {tool_str}",
+        ),
+        FontId::monospace(9.8),
+        Color32::from_rgba_unmultiplied(178, 186, 200, 215),
+    );
+
+    if ws.dragging_comp_asset.is_some() {
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            2.0,
+            Stroke::new(1.5, theme::ACCENT_HOVER),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    if let Some(target) = &hovered_snapshot {
+        match target {
+            PickTarget::BoardPin { pin_id, .. } => {
+                if let Some(board) = registry.board(&project.scene.board_id)
+                    && let Some(pin) = board.find_pin(*pin_id)
+                {
+                    let lvl = sim
+                        .pin_states
+                        .get(pin_id)
+                        .map(|s| s.level * board.power.logic_v)
+                        .unwrap_or(0.0);
+                    response.on_hover_ui_at_pointer(|ui| {
+                        ui.monospace(format!("{} [ID {}] | {:.2}V", pin.name, pin.id, lvl));
+                        ui.small(pin.functions.join(" / "));
+                    });
+                }
+            }
+            PickTarget::ComponentPin {
+                instance_id,
+                pin_id,
+                ..
+            } => {
+                if let Some(inst) = project
+                    .scene
+                    .components
+                    .iter()
+                    .find(|c| c.instance_id == *instance_id)
+                    && let Some(def) = registry.component(&inst.comp_id)
+                    && let Some(cp) = def.find_pin(pin_id)
+                {
+                    response.on_hover_ui_at_pointer(|ui| {
+                        ui.monospace(format!("{} :: {}", inst.label, cp.name));
+                    });
+                }
+            }
+            PickTarget::ComponentBody { instance_id, .. } => {
+                if let Some(inst) = project
+                    .scene
+                    .components
+                    .iter()
+                    .find(|c| c.instance_id == *instance_id)
+                {
+                    response.on_hover_ui_at_pointer(|ui| {
+                        ui.monospace(format!("#{} {} ({})", inst.instance_id, inst.label, inst.comp_id));
+                    });
+                }
+            }
+            PickTarget::Wire { wire_id, .. } => {
+                if let Some(wire) = project.scene.wires.iter().find(|w| w.id == *wire_id) {
+                    response.on_hover_ui_at_pointer(|ui| {
+                        ui.monospace(format!(
+                            "NET WIRE #{} [{} -> {}]",
+                            wire.id,
+                            fmt_endpoint(&wire.from),
+                            fmt_endpoint(&wire.to)
+                        ));
+                    });
+                }
+            }
+            PickTarget::SolderTrace { trace_id, .. } => {
+                if let Some(tr) = project.scene.traces.iter().find(|t| t.id == *trace_id) {
+                    response.on_hover_ui_at_pointer(|ui| {
+                        let side = if tr.bottom_side { "BOT" } else { "TOP" };
+                        ui.monospace(format!(
+                            "SOLDER BRIDGE #{} [{side}] ({:+},{:+}) -> ({:+},{:+})",
+                            tr.id, tr.from_hx, tr.from_hz, tr.to_hx, tr.to_hz
+                        ));
+                    });
+                }
+            }
+        }
+    }
+}
+
 fn paint_3d_axis_gizmo(painter: &egui::Painter, viewport_rect: Rect, camera: &OrbitCamera) {
     let center = Pos2::new(viewport_rect.right() - 34.0, viewport_rect.top() + 34.0);
     painter.circle_filled(center, 24.0, Color32::from_rgba_unmultiplied(20, 22, 26, 175));
@@ -1722,4 +1950,53 @@ fn find_free_perfboard_slot(
 fn draw_status_rect(ui: &mut Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(7.0, 11.0), Sense::hover());
     ui.painter().rect_filled(rect, 1.0, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_layout_has_library_under_inspector() {
+        let dock = create_default_dock_state();
+        for tab in DockTab::ALL {
+            assert!(
+                dock.find_tab(&tab).is_some(),
+                "default dock layout must include {tab:?}"
+            );
+        }
+
+        let insp = dock.find_tab(&DockTab::Inspector).unwrap();
+        let lib = dock.find_tab(&DockTab::Library).unwrap();
+        assert_eq!(insp.surface, lib.surface);
+        // Inspector and Library share the same Vertical split parent: Inspector is left/top child, Library is right/bottom child
+        let parent = insp.node.parent().expect("Inspector has split parent");
+        assert_eq!(Some(parent), lib.node.parent());
+        assert!(dock.main_surface()[parent].is_vertical());
+        assert_eq!(insp.node, parent.left());
+        assert_eq!(lib.node, parent.right());
+    }
+
+    #[test]
+    fn test_remove_and_insert_individual_tabs() {
+        let mut ws = WorkspaceUi::default();
+
+        ws.remove_tab(DockTab::Library);
+        assert!(!ws.has_tab(DockTab::Library));
+        assert!(ws.has_tab(DockTab::Inspector));
+        assert!(ws.has_tab(DockTab::Outliner));
+
+        ws.insert_tab(DockTab::Library);
+        assert!(ws.has_tab(DockTab::Library));
+
+        // Remove all tabs, then re-insert individually without panicking
+        for tab in DockTab::ALL {
+            ws.remove_tab(tab);
+            assert!(!ws.has_tab(tab));
+        }
+        for tab in DockTab::ALL {
+            ws.insert_tab(tab);
+            assert!(ws.has_tab(tab));
+        }
+    }
 }

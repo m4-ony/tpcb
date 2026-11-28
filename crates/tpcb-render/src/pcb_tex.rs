@@ -10,6 +10,7 @@ pub fn generate_board_pcb_texture(board_id: &str) -> TextureData {
         "arduino-nano" => (12u8, 64u8, 142u8, 22u8, 86u8, 172u8),
         "rp2040-pico" => (15u8, 102u8, 46u8, 26u8, 128u8, 60u8),
         "stm32-bluepill" => (12u8, 54u8, 146u8, 22u8, 76u8, 178u8),
+        "waveshare-rp2040-zero" => (14u8, 70u8, 160u8, 24u8, 95u8, 190u8),
         _ => (20u8, 22u8, 25u8, 32u8, 35u8, 40u8), // ESP32 matte charcoal black
     };
 
@@ -110,6 +111,35 @@ pub fn generate_board_pcb_texture(board_id: &str) -> TextureData {
                 canvas.draw_text(155, y, left[i], 2, silk);
                 canvas.draw_text(780, y, right[i], 2, silk);
             }
+        }
+        "waveshare-rp2040-zero" => {
+            for i in 0..11 {
+                let y = 160 + i * 70;
+                canvas.draw_hline(160, 440, y, 4, trace_col);
+                canvas.draw_hline(584, 864, y, 4, trace_col);
+            }
+            canvas.draw_text(330, 290, "WAVESHARE", 3, silk);
+            canvas.draw_text(320, 340, "RP2040-ZERO", 3, silk);
+            canvas.draw_text(260, 520, "BOOT", 2, silk);
+            canvas.draw_text(680, 520, "RESET", 2, silk);
+            canvas.draw_text(440, 560, "RGB", 2, silk_dim);
+
+            let left = ["5V", "GND", "3V3", "G29", "G28", "G27", "G26", "G15", "G14"];
+            for (i, lbl) in left.iter().enumerate() {
+                let y = 150 + (i as i32) * 76;
+                canvas.draw_text(130, y, lbl, 2, silk);
+            }
+            let right = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"];
+            for (i, lbl) in right.iter().enumerate() {
+                let y = 150 + (i as i32) * 76;
+                canvas.draw_text(800, y, lbl, 2, silk);
+            }
+            // Bottom edge castellated pins
+            canvas.draw_text(250, 920, "G14", 2, silk);
+            canvas.draw_text(370, 920, "G13", 2, silk);
+            canvas.draw_text(490, 920, "G12", 2, silk);
+            canvas.draw_text(610, 920, "G11", 2, silk);
+            canvas.draw_text(730, 920, "G10", 2, silk);
         }
         _ => {
             // ESP32 DevKit V1 (30-Pin)

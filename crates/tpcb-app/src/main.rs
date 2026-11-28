@@ -5,7 +5,7 @@ use tracing::info;
 use tpcb_core::{AssetRegistry, Project, SceneState, UndoStack, analyze_pins};
 use tpcb_render::ViewportRenderer;
 use tpcb_sim::SimEngine;
-use tpcb_ui::{WorkspaceUi, apply_blender_theme};
+use tpcb_ui::{DockTab, WorkspaceUi, apply_blender_theme};
 
 fn main() -> eframe::Result {
     tracing_subscriber::fmt()
@@ -360,6 +360,22 @@ impl eframe::App for TpcbApp {
                         ui.close();
                     }
                     ui.separator();
+                    ui.label(RichText::new("Panels (Insert / Toggle)").small().weak());
+                    for tab in DockTab::ALL {
+                        let mut open = self.workspace_ui.has_tab(tab);
+                        if ui.checkbox(&mut open, tab.title()).changed() {
+                            if open {
+                                self.workspace_ui.insert_tab(tab);
+                            } else {
+                                self.workspace_ui.remove_tab(tab);
+                            }
+                        }
+                    }
+                    ui.separator();
+                    ui.checkbox(
+                        &mut self.workspace_ui.bottom_viewport_open,
+                        "Underside 3D Window",
+                    );
                     ui.checkbox(&mut self.workspace_ui.show_pin_labels, "3D Pin Labels");
                     ui.checkbox(&mut self.workspace_ui.show_hitboxes, "3D Hitboxes");
                 });

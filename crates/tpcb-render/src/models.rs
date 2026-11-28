@@ -12,6 +12,7 @@ pub fn build_board_meshes(board_id: &str) -> (CpuMesh, CpuMesh) {
         "arduino-nano" => build_arduino_nano(),
         "rp2040-pico" => build_rp2040_pico(),
         "stm32-bluepill" => build_stm32_bluepill(),
+        "waveshare-rp2040-zero" => build_waveshare_rp2040_zero(),
         _ => build_esp32_devkit(),
     };
     let (hx, hz) = match board_id {
@@ -19,6 +20,7 @@ pub fn build_board_meshes(board_id: &str) -> (CpuMesh, CpuMesh) {
         "arduino-nano" => (0.0091, 0.0224),
         "rp2040-pico" => (0.0104, 0.0254),
         "stm32-bluepill" => (0.0113, 0.0264),
+        "waveshare-rp2040-zero" => (0.0089, 0.0165),
         _ => (0.0139, 0.0257),
     };
     let pcb_top_quad = build_uv_pcb_top_quad(hx, hz, 0.00163);
@@ -492,6 +494,129 @@ fn build_stm32_bluepill() -> CpuMesh {
     append_smd_tactile(&mut m, Vec3::new(0.0, pcb_top + 0.00055, -0.0175), [0.92, 0.92, 0.94, 1.0]);
     append_micro_usb(&mut m, Vec3::new(0.0, pcb_top + 0.0014, 0.0245));
     append_dual_male_headers(&mut m, pcb_top, 0.00762, 15);
+    m
+}
+
+fn build_waveshare_rp2040_zero() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    let blue_pcb = [0.06, 0.28, 0.65, 1.0];
+
+    // Waveshare blue PCB (~17.8mm x 23.5mm), centered slightly around z=0
+    m.append_box(
+        Vec3::new(0.0, 0.0008, 0.0025),
+        Vec3::new(0.0089, 0.0008, 0.0140),
+        blue_pcb,
+        0.08,
+        0.58,
+        0.0,
+    );
+
+    // USB Type-C connector at top (-Z)
+    // Receptacle metal body: 8.9mm wide, ~3.1mm high, ~7.3mm deep
+    let usb_center = Vec3::new(0.0, pcb_top + 0.0016, -0.0105);
+    m.append_box(
+        usb_center,
+        Vec3::new(0.0044, 0.00155, 0.0036),
+        [0.82, 0.84, 0.88, 1.0],
+        0.92,
+        0.18,
+        0.0,
+    );
+    // Dark USB-C opening facing -Z
+    m.append_box(
+        usb_center + Vec3::new(0.0, 0.0, -0.00365),
+        Vec3::new(0.0038, 0.0011, 0.0002),
+        [0.02, 0.02, 0.03, 1.0],
+        0.0,
+        0.9,
+        0.0,
+    );
+    // Center plastic tongue
+    m.append_box(
+        usb_center + Vec3::new(0.0, 0.0, -0.0028),
+        Vec3::new(0.0032, 0.0003, 0.0010),
+        [0.12, 0.12, 0.14, 1.0],
+        0.1,
+        0.6,
+        0.0,
+    );
+
+    // Centered RP2040 QFN-56 chip (7x7mm)
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, 0.0032), 0.0035, 0.0009, 14, 0.0);
+
+    // QSPI Flash IC (W25Q16JV SOIC-8 or similar small package)
+    append_qfn_ic(&mut m, Vec3::new(0.0, pcb_top, -0.0035), 0.0020, 0.0008, 4, 0.0);
+
+    // BOOT & RESET SMD tactile push buttons
+    // BOOT button on the left, RESET button on the right
+    append_smd_tactile(&mut m, Vec3::new(-0.0045, pcb_top + 0.00055, 0.0078), [0.94, 0.94, 0.96, 1.0]);
+    append_smd_tactile(&mut m, Vec3::new(0.0045, pcb_top + 0.00055, 0.0078), [0.94, 0.94, 0.96, 1.0]);
+
+    // Onboard WS2812 RGB LED (5050 or 2020 package) on GP16
+    m.append_box(
+        Vec3::new(0.0, pcb_top + 0.00045, 0.0085),
+        Vec3::new(0.0010, 0.00045, 0.0010),
+        [0.92, 0.92, 0.92, 1.0],
+        0.1,
+        0.4,
+        0.0,
+    );
+    // White/diffuse emitter window
+    m.append_box(
+        Vec3::new(0.0, pcb_top + 0.00092, 0.0085),
+        Vec3::new(0.0007, 0.00005, 0.0007),
+        [0.85, 0.88, 0.95, 1.0],
+        0.0,
+        0.2,
+        0.0,
+    );
+
+    // Passive SMD components (0603 decoupling capacitors and resistors)
+    append_smd_0603(&mut m, Vec3::new(-0.0035, pcb_top + 0.00028, -0.0055), true, true);
+    append_smd_0603(&mut m, Vec3::new( 0.0035, pcb_top + 0.00028, -0.0055), true, false);
+    append_smd_0603(&mut m, Vec3::new(-0.0028, pcb_top + 0.00028, 0.0120), false, true);
+    append_smd_0603(&mut m, Vec3::new( 0.0028, pcb_top + 0.00028, 0.0120), false, true);
+
+    // Left header pins (9 pins from z = -0.01016 to z = 0.01016)
+    let header_x = 0.00762;
+    for i in 0..9 {
+        let z = -0.01016 + (i as f32) * 0.00254;
+        append_cylinder_y(&mut m, Vec3::new(-header_x, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+        m.append_box(Vec3::new(-header_x, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
+        m.append_box(Vec3::new(-header_x, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+
+    // Right header pins (11 pins from z = -0.01016 to z = 0.01524)
+    for i in 0..11 {
+        let z = -0.01016 + (i as f32) * 0.00254;
+        append_cylinder_y(&mut m, Vec3::new(header_x, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+        m.append_box(Vec3::new(header_x, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
+        m.append_box(Vec3::new(header_x, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+
+    // Bottom edge pins (GP13, GP12, GP11 at z = 0.01524)
+    for &bx in &[-0.00381, 0.0, 0.00381] {
+        let z = 0.01524;
+        append_cylinder_y(&mut m, Vec3::new(bx, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+        m.append_box(Vec3::new(bx, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
+        m.append_box(Vec3::new(bx, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+
+    // Underside / bottom SMD pads (GND, GP25..GP17 as shown in user pinout)
+    for idx in 0..10 {
+        let pz = -0.0080 + (idx as f32) * 0.0022;
+        m.append_box(
+            Vec3::new(0.0035, -0.00005, pz),
+            Vec3::new(0.0008, 0.00005, 0.0005),
+            gold,
+            0.92,
+            0.20,
+            0.0,
+        );
+    }
+
     m
 }
 

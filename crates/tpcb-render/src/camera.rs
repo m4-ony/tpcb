@@ -9,6 +9,8 @@ pub struct OrbitCamera {
     pub fov_y_rad: f32,
     pub near: f32,
     pub far: f32,
+    pub orthographic: bool,
+    pub ortho_half_h: f32,
 }
 
 impl Default for OrbitCamera {
@@ -21,6 +23,8 @@ impl Default for OrbitCamera {
             fov_y_rad: 42.0_f32.to_radians(),
             near: 0.002,
             far: 2.5,
+            orthographic: false,
+            ortho_half_h: 0.045,
         }
     }
 }
@@ -35,11 +39,24 @@ impl OrbitCamera {
     }
 
     pub fn view_matrix(&self) -> Mat4 {
-        look_at_rh(self.eye_position(), self.target, Vec3::Y)
+        let up = if self.pitch <= -1.40 {
+            -Vec3::Z
+        } else if self.pitch >= 1.40 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        look_at_rh(self.eye_position(), self.target, up)
     }
 
     pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
-        perspective_rh_zo(self.fov_y_rad, aspect.max(0.1), self.near, self.far)
+        if self.orthographic {
+            let half_h = self.ortho_half_h.max(0.005);
+            let half_w = half_h * aspect.max(0.1);
+            ortho_rh_zo(-half_w, half_w, -half_h, half_h, self.near, self.far)
+        } else {
+            perspective_rh_zo(self.fov_y_rad, aspect.max(0.1), self.near, self.far)
+        }
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
@@ -47,22 +64,41 @@ impl OrbitCamera {
     }
 
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {
+        self.orbit_clamped(delta_x, delta_y, -1.45, 1.50);
+    }
+
+    pub fn orbit_clamped(&mut self, delta_x: f32, delta_y: f32, min_pitch: f32, max_pitch: f32) {
         self.yaw -= delta_x * 0.008;
-        self.pitch = (self.pitch + delta_y * 0.008).clamp(-1.45, 1.50);
+        self.pitch = (self.pitch + delta_y * 0.008).clamp(min_pitch, max_pitch);
     }
 
     pub fn pan(&mut self, delta_x: f32, delta_y: f32) {
         let forward = (self.target - self.eye_position()).normalize_or_zero();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up_ref = if self.pitch <= -1.40 {
+            -Vec3::Z
+        } else if self.pitch >= 1.40 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let right = forward.cross(up_ref).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
-        let scale = self.distance * 0.0016;
+        let scale = if self.orthographic {
+            self.ortho_half_h * 0.003
+        } else {
+            self.distance * 0.0016
+        };
         self.target -= right * (delta_x * scale);
         self.target += up * (delta_y * scale);
     }
 
     pub fn zoom(&mut self, scroll_y: f32) {
         let factor = (1.0 - scroll_y * 0.0018).clamp(0.75, 1.35);
-        self.distance = (self.distance * factor).clamp(0.018, 0.65);
+        if self.orthographic {
+            self.ortho_half_h = (self.ortho_half_h * factor).clamp(0.008, 0.35);
+        } else {
+            self.distance = (self.distance * factor).clamp(0.018, 0.65);
+        }
     }
 
     pub fn focus_on(&mut self, pos: Vec3, dist: f32) {
@@ -82,6 +118,20 @@ impl OrbitCamera {
     pub fn set_bottom_view(&mut self) {
         self.yaw = 0.0;
         self.pitch = -1.42;
+    }
+
+    pub fn bottom_default() -> Self {
+        Self {
+            target: Vec3::new(0.0, -0.0016, 0.0),
+            distance: 0.088,
+            yaw: 0.0,
+            pitch: -std::f32::consts::FRAC_PI_2,
+            orthographic: true,
+            ortho_half_h: 0.048,
+            near: 0.001,
+            far: 0.5,
+            ..Self::default()
+        }
     }
 
     pub fn is_viewing_from_below(&self) -> bool {
@@ -141,6 +191,24 @@ fn look_at_rh(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
     )
 }
 
+/// Right-handed orthographic projection mapping `[near, far]` to `[0.0, 1.0]` WebGPU NDC depth.
+fn ortho_rh_zo(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+    let rml = right - left;
+    let tmb = top - bottom;
+    let fmn = far - near;
+    Mat4::from_cols(
+        Vec4::new(2.0 / rml, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, 2.0 / tmb, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, -1.0 / fmn, 0.0),
+        Vec4::new(
+            -(right + left) / rml,
+            -(top + bottom) / tmb,
+            -near / fmn,
+            1.0,
+        ),
+    )
+}
+
 /// Right-handed perspective projection mapping `[near, far]` to `[0.0, 1.0]` WebGPU NDC depth.
 fn perspective_rh_zo(fov_y_rad: f32, aspect: f32, z_near: f32, z_far: f32) -> Mat4 {
     let inv_tan = 1.0 / (0.5 * fov_y_rad).tan();
@@ -151,4 +219,19 @@ fn perspective_rh_zo(fov_y_rad: f32, aspect: f32, z_near: f32, z_far: f32) -> Ma
         Vec4::new(0.0, 0.0, z_far * r, -1.0),
         Vec4::new(0.0, 0.0, z_near * z_far * r, 0.0),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bottom_camera_stays_below_perfboard() {
+        let mut cam = OrbitCamera::bottom_default();
+        assert!(cam.is_viewing_from_below());
+        assert!(cam.orthographic);
+        cam.zoom(100.0);
+        assert!(cam.is_viewing_from_below());
+        assert!(cam.ortho_half_h > 0.0);
+    }
 }

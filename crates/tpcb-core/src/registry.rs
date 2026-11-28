@@ -103,6 +103,7 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
         default_arduino_uno_board(),
         default_arduino_nano_board(),
         default_rp2040_pico_board(),
+        default_rp2040_zero_board(),
         default_stm32_bluepill_board(),
     ] {
         write_board_json(&assets_dir.join("boards").join(&board.id), &board)?;
@@ -422,6 +423,213 @@ fn default_rp2040_pico_board() -> BoardDef {
         vec![],
         PowerSpec { logic_v: 3.3, vin: 5.0, max_ma: 300 },
     )
+}
+
+fn default_rp2040_zero_board() -> BoardDef {
+    let mut pins = Vec::new();
+    let mut anchors = BTreeMap::new();
+    let pin_y = 0.0058;
+
+    // Pin pitch 2.54mm, header spacing 15.24mm (header_x = 7.62mm = 3 perfboard pitches each side)
+    let header_x = 0.00762;
+
+    type PinSpec<'a> = (u32, &'a str, PinKind, &'a [&'a str], Option<&'a str>, Option<f32>);
+
+    // 9 pins on the left edge:
+    // (pin_id, pin_name, kind, functions, bus, voltage)
+    let left_pins: [PinSpec; 9] = [
+        (101, "5V", PinKind::Power, &["5V_VIN", "VBUS"], None, Some(5.0)),
+        (102, "GND", PinKind::Ground, &["GND"], None, Some(0.0)),
+        (100, "3V3", PinKind::Power, &["3.3V_OUT"], None, Some(3.3)),
+        (29, "GP29", PinKind::Adc, &["ADC3", "GPIO"], None, None),
+        (28, "GP28", PinKind::Adc, &["ADC2", "GPIO"], None, None),
+        (27, "GP27", PinKind::Adc, &["ADC1", "GPIO", "I2C1_SCL"], Some("I2C1_SCL"), None),
+        (26, "GP26", PinKind::Adc, &["ADC0", "GPIO", "I2C1_SDA"], Some("I2C1_SDA"), None),
+        (15, "GP15", PinKind::Gpio, &["GPIO", "SPI1_TX", "I2C1_SCL"], Some("SPI1_TX"), None),
+        (14, "GP14", PinKind::Gpio, &["GPIO", "SPI1_SCK", "I2C1_SDA"], Some("SPI1_SCK"), None),
+    ];
+
+    // Left z coordinates from top (z = -0.01016) down to bottom (z = 0.01016) in 2.54mm steps:
+    for (idx, &(pid, pname, kind, funcs, bus, voltage)) in left_pins.iter().enumerate() {
+        let z = -0.01016 + (idx as f32) * 0.00254;
+        let key = pname.to_lowercase();
+        anchors.insert(
+            key.clone(),
+            Anchor {
+                pos: [-header_x, pin_y, z],
+                normal: [0.0, 1.0, 0.0],
+            },
+        );
+        pins.push(BoardPin {
+            id: pid,
+            name: pname.to_string(),
+            kind,
+            anchor: Some(key),
+            functions: funcs.iter().map(|s| (*s).to_string()).collect(),
+            bus: bus.map(|s| s.to_string()),
+            voltage,
+        });
+    }
+
+    // 11 pins on the right edge:
+    let right_pins: [PinSpec; 11] = [
+        (0, "GP0", PinKind::Gpio, &["GPIO", "SPI0_RX", "I2C0_SDA", "UART0_TX"], Some("UART0_TX"), None),
+        (1, "GP1", PinKind::Gpio, &["GPIO", "SPI0_CSn", "I2C0_SCL", "UART0_RX"], Some("UART0_RX"), None),
+        (2, "GP2", PinKind::Gpio, &["GPIO", "SPI0_SCK", "I2C1_SDA"], Some("SPI0_SCK"), None),
+        (3, "GP3", PinKind::Gpio, &["GPIO", "SPI0_TX", "I2C1_SCL"], Some("SPI0_TX"), None),
+        (4, "GP4", PinKind::Gpio, &["GPIO", "SPI0_RX", "I2C0_SDA", "UART1_TX"], Some("UART1_TX"), None),
+        (5, "GP5", PinKind::Gpio, &["GPIO", "SPI0_CSn", "I2C0_SCL", "UART1_RX"], Some("UART1_RX"), None),
+        (6, "GP6", PinKind::Gpio, &["GPIO", "SPI0_SCK", "I2C1_SDA"], None, None),
+        (7, "GP7", PinKind::Gpio, &["GPIO", "SPI0_TX", "I2C1_SCL"], None, None),
+        (8, "GP8", PinKind::Gpio, &["GPIO", "SPI1_RX", "I2C0_SDA", "UART1_TX"], None, None),
+        (9, "GP9", PinKind::Gpio, &["GPIO", "SPI1_CSn", "I2C0_SCL", "UART1_RX"], None, None),
+        (10, "GP10", PinKind::Gpio, &["GPIO", "SPI1_SCK", "I2C1_SDA"], None, None),
+    ];
+
+    for (idx, &(pid, pname, kind, funcs, bus, voltage)) in right_pins.iter().enumerate() {
+        let z = -0.01016 + (idx as f32) * 0.00254;
+        let key = pname.to_lowercase();
+        anchors.insert(
+            key.clone(),
+            Anchor {
+                pos: [header_x, pin_y, z],
+                normal: [0.0, 1.0, 0.0],
+            },
+        );
+        pins.push(BoardPin {
+            id: pid,
+            name: pname.to_string(),
+            kind,
+            anchor: Some(key),
+            functions: funcs.iter().map(|s| (*s).to_string()).collect(),
+            bus: bus.map(|s| s.to_string()),
+            voltage,
+        });
+    }
+
+    type BottomPinSpec<'a> = (u32, &'a str, PinKind, &'a [&'a str], Option<&'a str>, Option<f32>, f32);
+
+    // 7 castellated pins along the bottom edge (14, 13, 12, 11, 10, 9, 8):
+    // Notice 14 is the bottom-most pin of the left column, 8/9/10 connect to right side,
+    // and between them are 13, 12, 11, etc.
+    // In particular, looking at the image:
+    // Left edge (top to bottom): 5V, GND, 3V3, 29, 28, 27, 26, 15, 14
+    // Right edge (top to bottom): 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+    // Along the bottom castellated curve/edge: 14, 13, 12, 11, 10, 9, 8
+    // GP13 (SPI1 CSn, I2C0 SCL, UART0 RX) and GP12 (SPI1 RX, I2C0 SDA, UART0 TX) and GP11 (SPI1 TX, I2C1 SCL):
+    let bottom_pins: [BottomPinSpec; 3] = [
+        (13, "GP13", PinKind::Gpio, &["GPIO", "SPI1_CSn", "I2C0_SCL", "UART0_RX"], Some("UART0_RX"), None, -0.00381),
+        (12, "GP12", PinKind::Gpio, &["GPIO", "SPI1_RX", "I2C0_SDA", "UART0_TX"], Some("UART0_TX"), None, 0.0),
+        (11, "GP11", PinKind::Gpio, &["GPIO", "SPI1_TX", "I2C1_SCL"], Some("SPI1_TX"), None, 0.00381),
+    ];
+
+    for &(pid, pname, kind, funcs, bus, voltage, x_pos) in &bottom_pins {
+        let key = pname.to_lowercase();
+        anchors.insert(
+            key.clone(),
+            Anchor {
+                pos: [x_pos, pin_y, 0.01524],
+                normal: [0.0, 1.0, 0.0],
+            },
+        );
+        pins.push(BoardPin {
+            id: pid,
+            name: pname.to_string(),
+            kind,
+            anchor: Some(key),
+            functions: funcs.iter().map(|s| (*s).to_string()).collect(),
+            bus: bus.map(|s| s.to_string()),
+            voltage,
+        });
+    }
+
+    // Rear / Bottom Side Test Pads & Castellations (shown in bottom graphic of user image):
+    // From top of back to bottom: GND, GP25, GP24, GP23, GP22, GP21, GP20, GP19, GP18, GP17
+    // These have solder pad anchors on the bottom of the PCB (-y)
+    let bottom_pad_defs: [PinSpec; 10] = [
+        (9904, "GND_BOT", PinKind::Ground, &["GND"], None, Some(0.0)),
+        (25, "GP25", PinKind::Gpio, &["GPIO"], None, None),
+        (24, "GP24", PinKind::Gpio, &["GPIO"], None, None),
+        (23, "GP23", PinKind::Gpio, &["GPIO"], None, None),
+        (22, "GP22", PinKind::Gpio, &["GPIO"], None, None),
+        (21, "GP21", PinKind::Gpio, &["GPIO", "I2C0_SCL"], Some("I2C0_SCL"), None),
+        (20, "GP20", PinKind::Gpio, &["GPIO", "I2C0_SDA"], Some("I2C0_SDA"), None),
+        (19, "GP19", PinKind::Gpio, &["GPIO", "SPI0_TX", "I2C1_SCL"], Some("SPI0_TX"), None),
+        (18, "GP18", PinKind::Gpio, &["GPIO", "SPI0_SCK", "I2C1_SDA"], Some("SPI0_SCK"), None),
+        (17, "GP17", PinKind::Gpio, &["GPIO", "SPI0_CSn", "I2C0_SCL", "UART0_RX"], Some("UART0_RX"), None),
+    ];
+
+    for (idx, &(pid, pname, kind, funcs, bus, voltage)) in bottom_pad_defs.iter().enumerate() {
+        let z = -0.0080 + (idx as f32) * 0.0022;
+        let key = pname.to_lowercase();
+        anchors.insert(
+            key.clone(),
+            Anchor {
+                pos: [0.0035, 0.0, z],
+                normal: [0.0, -1.0, 0.0],
+            },
+        );
+        pins.push(BoardPin {
+            id: pid,
+            name: pname.to_string(),
+            kind,
+            anchor: Some(key),
+            functions: funcs.iter().map(|s| (*s).to_string()).collect(),
+            bus: bus.map(|s| s.to_string()),
+            voltage,
+        });
+    }
+
+    // WS2812 RGB LED used pin GP16 (DIN)
+    let key16 = "gp16".to_string();
+    anchors.insert(
+        key16.clone(),
+        Anchor {
+            pos: [0.0, pin_y, 0.0085],
+            normal: [0.0, 1.0, 0.0],
+        },
+    );
+    pins.push(BoardPin {
+        id: 16,
+        name: "GP16".to_string(),
+        kind: PinKind::Gpio,
+        anchor: Some(key16),
+        functions: vec!["GPIO".to_string(), "WS2812_DIN".to_string()],
+        bus: None,
+        voltage: None,
+    });
+
+    BoardDef {
+        id: "waveshare-rp2040-zero".to_string(),
+        name: "Waveshare RP2040-Zero".to_string(),
+        vendor: "Waveshare".to_string(),
+        model: "procedural".to_string(),
+        pins,
+        buses: vec![
+            BusDef {
+                name: "I2C0".to_string(),
+                protocol: "i2c".to_string(),
+                pins: BTreeMap::from([("sda".to_string(), 0), ("scl".to_string(), 1)]),
+            },
+            BusDef {
+                name: "I2C1".to_string(),
+                protocol: "i2c".to_string(),
+                pins: BTreeMap::from([("sda".to_string(), 2), ("scl".to_string(), 3)]),
+            },
+            BusDef {
+                name: "SPI0".to_string(),
+                protocol: "spi".to_string(),
+                pins: BTreeMap::from([
+                    ("miso".to_string(), 0),
+                    ("cs".to_string(), 1),
+                    ("sck".to_string(), 2),
+                    ("mosi".to_string(), 3),
+                ]),
+            },
+        ],
+        power: PowerSpec { logic_v: 3.3, vin: 5.0, max_ma: 300 },
+        anchors,
+    }
 }
 
 fn default_stm32_bluepill_board() -> BoardDef {

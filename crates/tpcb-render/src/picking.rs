@@ -60,6 +60,10 @@ pub fn board_hitbox(board_id: &str) -> Aabb3D {
             min: Vec3::new(-0.0124, 0.0, -0.0275),
             max: Vec3::new(0.0124, 0.0085, 0.0280),
         },
+        "waveshare-rp2040-zero" => Aabb3D {
+            min: Vec3::new(-0.0100, 0.0, -0.0150),
+            max: Vec3::new(0.0100, 0.0085, 0.0180),
+        },
         _ => Aabb3D {
             min: Vec3::new(-0.0155, 0.0, -0.0270),
             max: Vec3::new(0.0155, 0.0085, 0.0275),

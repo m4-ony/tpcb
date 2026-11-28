@@ -1,0 +1,882 @@
+{
+  "id": "waveshare-rp2040-zero",
+  "name": "Waveshare RP2040-Zero",
+  "vendor": "Waveshare",
+  "model": "procedural",
+  "pins": [
+    {
+      "id": 101,
+      "name": "5V",
+      "kind": "power",
+      "anchor": "5v",
+      "functions": [
+        "5V_VIN",
+        "VBUS"
+      ],
+      "bus": null,
+      "voltage": 5.0
+    },
+    {
+      "id": 102,
+      "name": "GND",
+      "kind": "ground",
+      "anchor": "gnd",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 100,
+      "name": "3V3",
+      "kind": "power",
+      "anchor": "3v3",
+      "functions": [
+        "3.3V_OUT"
+      ],
+      "bus": null,
+      "voltage": 3.3
+    },
+    {
+      "id": 29,
+      "name": "GP29",
+      "kind": "adc",
+      "anchor": "gp29",
+      "functions": [
+        "ADC3",
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 28,
+      "name": "GP28",
+      "kind": "adc",
+      "anchor": "gp28",
+      "functions": [
+        "ADC2",
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 27,
+      "name": "GP27",
+      "kind": "adc",
+      "anchor": "gp27",
+      "functions": [
+        "ADC1",
+        "GPIO",
+        "I2C1_SCL"
+      ],
+      "bus": "I2C1_SCL",
+      "voltage": null
+    },
+    {
+      "id": 26,
+      "name": "GP26",
+      "kind": "adc",
+      "anchor": "gp26",
+      "functions": [
+        "ADC0",
+        "GPIO",
+        "I2C1_SDA"
+      ],
+      "bus": "I2C1_SDA",
+      "voltage": null
+    },
+    {
+      "id": 15,
+      "name": "GP15",
+      "kind": "gpio",
+      "anchor": "gp15",
+      "functions": [
+        "GPIO",
+        "SPI1_TX",
+        "I2C1_SCL"
+      ],
+      "bus": "SPI1_TX",
+      "voltage": null
+    },
+    {
+      "id": 14,
+      "name": "GP14",
+      "kind": "gpio",
+      "anchor": "gp14",
+      "functions": [
+        "GPIO",
+        "SPI1_SCK",
+        "I2C1_SDA"
+      ],
+      "bus": "SPI1_SCK",
+      "voltage": null
+    },
+    {
+      "id": 0,
+      "name": "GP0",
+      "kind": "gpio",
+      "anchor": "gp0",
+      "functions": [
+        "GPIO",
+        "SPI0_RX",
+        "I2C0_SDA",
+        "UART0_TX"
+      ],
+      "bus": "UART0_TX",
+      "voltage": null
+    },
+    {
+      "id": 1,
+      "name": "GP1",
+      "kind": "gpio",
+      "anchor": "gp1",
+      "functions": [
+        "GPIO",
+        "SPI0_CSn",
+        "I2C0_SCL",
+        "UART0_RX"
+      ],
+      "bus": "UART0_RX",
+      "voltage": null
+    },
+    {
+      "id": 2,
+      "name": "GP2",
+      "kind": "gpio",
+      "anchor": "gp2",
+      "functions": [
+        "GPIO",
+        "SPI0_SCK",
+        "I2C1_SDA"
+      ],
+      "bus": "SPI0_SCK",
+      "voltage": null
+    },
+    {
+      "id": 3,
+      "name": "GP3",
+      "kind": "gpio",
+      "anchor": "gp3",
+      "functions": [
+        "GPIO",
+        "SPI0_TX",
+        "I2C1_SCL"
+      ],
+      "bus": "SPI0_TX",
+      "voltage": null
+    },
+    {
+      "id": 4,
+      "name": "GP4",
+      "kind": "gpio",
+      "anchor": "gp4",
+      "functions": [
+        "GPIO",
+        "SPI0_RX",
+        "I2C0_SDA",
+        "UART1_TX"
+      ],
+      "bus": "UART1_TX",
+      "voltage": null
+    },
+    {
+      "id": 5,
+      "name": "GP5",
+      "kind": "gpio",
+      "anchor": "gp5",
+      "functions": [
+        "GPIO",
+        "SPI0_CSn",
+        "I2C0_SCL",
+        "UART1_RX"
+      ],
+      "bus": "UART1_RX",
+      "voltage": null
+    },
+    {
+      "id": 6,
+      "name": "GP6",
+      "kind": "gpio",
+      "anchor": "gp6",
+      "functions": [
+        "GPIO",
+        "SPI0_SCK",
+        "I2C1_SDA"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 7,
+      "name": "GP7",
+      "kind": "gpio",
+      "anchor": "gp7",
+      "functions": [
+        "GPIO",
+        "SPI0_TX",
+        "I2C1_SCL"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 8,
+      "name": "GP8",
+      "kind": "gpio",
+      "anchor": "gp8",
+      "functions": [
+        "GPIO",
+        "SPI1_RX",
+        "I2C0_SDA",
+        "UART1_TX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 9,
+      "name": "GP9",
+      "kind": "gpio",
+      "anchor": "gp9",
+      "functions": [
+        "GPIO",
+        "SPI1_CSn",
+        "I2C0_SCL",
+        "UART1_RX"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 10,
+      "name": "GP10",
+      "kind": "gpio",
+      "anchor": "gp10",
+      "functions": [
+        "GPIO",
+        "SPI1_SCK",
+        "I2C1_SDA"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 13,
+      "name": "GP13",
+      "kind": "gpio",
+      "anchor": "gp13",
+      "functions": [
+        "GPIO",
+        "SPI1_CSn",
+        "I2C0_SCL",
+        "UART0_RX"
+      ],
+      "bus": "UART0_RX",
+      "voltage": null
+    },
+    {
+      "id": 12,
+      "name": "GP12",
+      "kind": "gpio",
+      "anchor": "gp12",
+      "functions": [
+        "GPIO",
+        "SPI1_RX",
+        "I2C0_SDA",
+        "UART0_TX"
+      ],
+      "bus": "UART0_TX",
+      "voltage": null
+    },
+    {
+      "id": 11,
+      "name": "GP11",
+      "kind": "gpio",
+      "anchor": "gp11",
+      "functions": [
+        "GPIO",
+        "SPI1_TX",
+        "I2C1_SCL"
+      ],
+      "bus": "SPI1_TX",
+      "voltage": null
+    },
+    {
+      "id": 9904,
+      "name": "GND_BOT",
+      "kind": "ground",
+      "anchor": "gnd_bot",
+      "functions": [
+        "GND"
+      ],
+      "bus": null,
+      "voltage": 0.0
+    },
+    {
+      "id": 25,
+      "name": "GP25",
+      "kind": "gpio",
+      "anchor": "gp25",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 24,
+      "name": "GP24",
+      "kind": "gpio",
+      "anchor": "gp24",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 23,
+      "name": "GP23",
+      "kind": "gpio",
+      "anchor": "gp23",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 22,
+      "name": "GP22",
+      "kind": "gpio",
+      "anchor": "gp22",
+      "functions": [
+        "GPIO"
+      ],
+      "bus": null,
+      "voltage": null
+    },
+    {
+      "id": 21,
+      "name": "GP21",
+      "kind": "gpio",
+      "anchor": "gp21",
+      "functions": [
+        "GPIO",
+        "I2C0_SCL"
+      ],
+      "bus": "I2C0_SCL",
+      "voltage": null
+    },
+    {
+      "id": 20,
+      "name": "GP20",
+      "kind": "gpio",
+      "anchor": "gp20",
+      "functions": [
+        "GPIO",
+        "I2C0_SDA"
+      ],
+      "bus": "I2C0_SDA",
+      "voltage": null
+    },
+    {
+      "id": 19,
+      "name": "GP19",
+      "kind": "gpio",
+      "anchor": "gp19",
+      "functions": [
+        "GPIO",
+        "SPI0_TX",
+        "I2C1_SCL"
+      ],
+      "bus": "SPI0_TX",
+      "voltage": null
+    },
+    {
+      "id": 18,
+      "name": "GP18",
+      "kind": "gpio",
+      "anchor": "gp18",
+      "functions": [
+        "GPIO",
+        "SPI0_SCK",
+        "I2C1_SDA"
+      ],
+      "bus": "SPI0_SCK",
+      "voltage": null
+    },
+    {
+      "id": 17,
+      "name": "GP17",
+      "kind": "gpio",
+      "anchor": "gp17",
+      "functions": [
+        "GPIO",
+        "SPI0_CSn",
+        "I2C0_SCL",
+        "UART0_RX"
+      ],
+      "bus": "UART0_RX",
+      "voltage": null
+    },
+    {
+      "id": 16,
+      "name": "GP16",
+      "kind": "gpio",
+      "anchor": "gp16",
+      "functions": [
+        "GPIO",
+        "WS2812_DIN"
+      ],
+      "bus": null,
+      "voltage": null
+    }
+  ],
+  "buses": [
+    {
+      "name": "I2C0",
+      "protocol": "i2c",
+      "pins": {
+        "scl": 1,
+        "sda": 0
+      }
+    },
+    {
+      "name": "I2C1",
+      "protocol": "i2c",
+      "pins": {
+        "scl": 3,
+        "sda": 2
+      }
+    },
+    {
+      "name": "SPI0",
+      "protocol": "spi",
+      "pins": {
+        "cs": 1,
+        "miso": 0,
+        "mosi": 3,
+        "sck": 2
+      }
+    }
+  ],
+  "power": {
+    "logic_v": 3.3,
+    "vin": 5.0,
+    "max_ma": 300
+  },
+  "anchors": {
+    "3v3": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "5v": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gnd_bot": {
+      "pos": [
+        0.0035,
+        0.0,
+        -0.008
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp0": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp1": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp10": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01524
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp11": {
+      "pos": [
+        0.00381,
+        0.0058,
+        0.01524
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp12": {
+      "pos": [
+        0.0,
+        0.0058,
+        0.01524
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp13": {
+      "pos": [
+        -0.00381,
+        0.0058,
+        0.01524
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp14": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp15": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp16": {
+      "pos": [
+        0.0,
+        0.0058,
+        0.0085
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp17": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0117999995
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp18": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0095999995
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp19": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0073999995
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp2": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.00508
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp20": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0051999995
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp21": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0029999996
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp22": {
+      "pos": [
+        0.0035,
+        0.0,
+        0.0007999996
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp23": {
+      "pos": [
+        0.0035,
+        0.0,
+        -0.0014000004
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp24": {
+      "pos": [
+        0.0035,
+        0.0,
+        -0.0036000004
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp25": {
+      "pos": [
+        0.0035,
+        0.0,
+        -0.0058000004
+      ],
+      "normal": [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    },
+    "gp26": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0050800005
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp27": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0025399998
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp28": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp29": {
+      "pos": [
+        -0.00762,
+        0.0058,
+        -0.0025399998
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp3": {
+      "pos": [
+        0.00762,
+        0.0058,
+        -0.0025399998
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp4": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp5": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0025399998
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp6": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0050800005
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp7": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0076200003
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp8": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.01016
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "gp9": {
+      "pos": [
+        0.00762,
+        0.0058,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

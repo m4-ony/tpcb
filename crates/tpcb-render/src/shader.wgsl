@@ -61,21 +61,32 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let key_dir = normalize(vec3<f32>(0.48, 0.90, 0.42));
     let fill_dir = normalize(vec3<f32>(-0.62, 0.48, -0.52));
+    let bot_key_dir = normalize(vec3<f32>(-0.38, -0.90, 0.36));
+    let bot_fill_dir = normalize(vec3<f32>(0.56, -0.46, -0.50));
 
     let ndl_key = max(dot(n, key_dir), 0.0);
     let ndl_fill = max(dot(n, fill_dir), 0.0);
+    let ndl_bot_key = max(dot(n, bot_key_dir), 0.0);
+    let ndl_bot_fill = max(dot(n, bot_fill_dir), 0.0);
 
-    let hemi = mix(vec3<f32>(0.10, 0.11, 0.13), vec3<f32>(0.28, 0.30, 0.34), n.y * 0.5 + 0.5);
+    let hemi = mix(vec3<f32>(0.18, 0.20, 0.23), vec3<f32>(0.28, 0.30, 0.34), n.y * 0.5 + 0.5);
     let diffuse_albedo = base_rgb * (1.0 - metallic * 0.72);
 
     let h_key = normalize(key_dir + v);
+    let h_bot = normalize(bot_key_dir + v);
     let shininess = mix(112.0, 10.0, roughness);
     let spec_strength = mix(0.05, 0.90, metallic) * (1.15 - roughness * 0.65);
     let spec = pow(max(dot(n, h_key), 0.0), shininess) * spec_strength;
+    let spec_bot = pow(max(dot(n, h_bot), 0.0), shininess) * spec_strength;
     let spec_color = mix(vec3<f32>(1.0), base_rgb, metallic);
 
-    var lit = diffuse_albedo * (hemi + ndl_key * vec3<f32>(0.98, 0.97, 0.95) + ndl_fill * vec3<f32>(0.24, 0.28, 0.36))
-            + spec_color * spec * ndl_key;
+    var lit = diffuse_albedo * (
+        hemi
+        + ndl_key * vec3<f32>(0.98, 0.97, 0.95)
+        + ndl_fill * vec3<f32>(0.24, 0.28, 0.36)
+        + ndl_bot_key * vec3<f32>(0.88, 0.90, 0.94)
+        + ndl_bot_fill * vec3<f32>(0.22, 0.25, 0.32)
+    ) + spec_color * (spec * ndl_key + spec_bot * ndl_bot_key);
 
     lit = lit + base_rgb * emissive;
 

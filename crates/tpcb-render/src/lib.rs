@@ -62,21 +62,74 @@ struct GpuBoardDraw {
     tex_bind_group: Option<wgpu::BindGroup>,
 }
 
-pub struct ViewportRenderer {
-    pipeline: wgpu::RenderPipeline,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewportSlot {
+    Main = 0,
+    Bottom = 1,
+}
+
+struct ViewportTarget {
     cam_buffer: wgpu::Buffer,
     cam_bind_group: wgpu::BindGroup,
-    tex_bgl: wgpu::BindGroupLayout,
-    white_bind_group: wgpu::BindGroup,
-    perfboard_bind_group: wgpu::BindGroup,
-    perfboard_gpu: GpuMeshBuffers,
-    perfboard_dims: (u32, u32),
     color_texture: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     egui_tex_id: egui::TextureId,
     size: [u32; 2],
+}
+
+impl ViewportTarget {
+    fn new(
+        render_state: &RenderState,
+        cam_bgl: &wgpu::BindGroupLayout,
+        initial_size: [u32; 2],
+        label_prefix: &str,
+    ) -> Self {
+        let device = &render_state.device;
+        let cam_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(&format!("{label_prefix}_cam_uniform")),
+            contents: bytemuck::bytes_of(&CameraUniform {
+                view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+                eye_pos: [0.0, 0.1, 0.1, 1.0],
+            }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let cam_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(&format!("{label_prefix}_cam_bg")),
+            layout: cam_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: cam_buffer.as_entire_binding(),
+            }],
+        });
+        let (color_texture, color_view, depth_texture, depth_view) =
+            create_viewport_targets(device, initial_size[0], initial_size[1]);
+        let egui_tex_id = render_state
+            .renderer
+            .write()
+            .register_native_texture(device, &color_view, wgpu::FilterMode::Linear);
+        Self {
+            cam_buffer,
+            cam_bind_group,
+            color_texture,
+            color_view,
+            depth_texture,
+            depth_view,
+            egui_tex_id,
+            size: initial_size,
+        }
+    }
+}
+
+pub struct ViewportRenderer {
+    pipeline: wgpu::RenderPipeline,
+    tex_bgl: wgpu::BindGroupLayout,
+    white_bind_group: wgpu::BindGroup,
+    perfboard_bind_group: wgpu::BindGroup,
+    perfboard_gpu: GpuMeshBuffers,
+    perfboard_dims: (u32, u32),
+    targets: [ViewportTarget; 2],
     board_gpu_cache: HashMap<String, Vec<GpuBoardDraw>>,
     comp_mesh_cache: HashMap<(String, bool), CpuMesh>,
 }
@@ -90,15 +143,6 @@ impl ViewportRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("tpcb_3d_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-        });
-
-        let cam_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("tpcb_cam_uniform"),
-            contents: bytemuck::bytes_of(&CameraUniform {
-                view_proj: Mat4::IDENTITY.to_cols_array_2d(),
-                eye_pos: [0.0, 0.1, 0.1, 1.0],
-            }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
         let cam_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -135,15 +179,6 @@ impl ViewportRenderer {
                     count: None,
                 },
             ],
-        });
-
-        let cam_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("tpcb_cam_bg"),
-            layout: &cam_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: cam_buffer.as_entire_binding(),
-            }],
         });
 
         let white_tex = TextureData {
@@ -229,30 +264,19 @@ impl ViewportRenderer {
             cache: None,
         });
 
-        let initial_size = [960, 600];
-        let (color_texture, color_view, depth_texture, depth_view) =
-            create_viewport_targets(device, initial_size[0], initial_size[1]);
-
-        let egui_tex_id = render_state
-            .renderer
-            .write()
-            .register_native_texture(device, &color_view, wgpu::FilterMode::Linear);
+        let targets = [
+            ViewportTarget::new(render_state, &cam_bgl, [960, 600], "tpcb_main"),
+            ViewportTarget::new(render_state, &cam_bgl, [720, 520], "tpcb_bot"),
+        ];
 
         Self {
             pipeline,
-            cam_buffer,
-            cam_bind_group,
             tex_bgl,
             white_bind_group,
             perfboard_bind_group,
             perfboard_gpu,
             perfboard_dims,
-            color_texture,
-            color_view,
-            depth_texture,
-            depth_view,
-            egui_tex_id,
-            size: initial_size,
+            targets,
             board_gpu_cache: HashMap::new(),
             comp_mesh_cache: HashMap::new(),
         }
@@ -263,7 +287,11 @@ impl ViewportRenderer {
     }
 
     pub fn texture_id(&self) -> egui::TextureId {
-        self.egui_tex_id
+        self.texture_id_for(ViewportSlot::Main)
+    }
+
+    pub fn texture_id_for(&self, slot: ViewportSlot) -> egui::TextureId {
+        self.targets[slot as usize].egui_tex_id
     }
 
     pub fn render_frame(
@@ -273,24 +301,37 @@ impl ViewportRenderer {
         camera: &OrbitCamera,
         params: &SceneRenderParams<'_>,
     ) {
+        self.render_frame_slot(ViewportSlot::Main, render_state, target_px, camera, params);
+    }
+
+    pub fn render_frame_slot(
+        &mut self,
+        slot: ViewportSlot,
+        render_state: &RenderState,
+        target_px: [u32; 2],
+        camera: &OrbitCamera,
+        params: &SceneRenderParams<'_>,
+    ) {
         let w = target_px[0].clamp(64, 4096);
         let h = target_px[1].clamp(64, 4096);
+        let slot_idx = slot as usize;
 
-        if self.size != [w, h] {
+        if self.targets[slot_idx].size != [w, h] {
             let (ct, cv, dt, dv) = create_viewport_targets(&render_state.device, w, h);
-            self.color_texture = ct;
-            self.color_view = cv;
-            self.depth_texture = dt;
-            self.depth_view = dv;
-            self.size = [w, h];
+            let target = &mut self.targets[slot_idx];
+            target.color_texture = ct;
+            target.color_view = cv;
+            target.depth_texture = dt;
+            target.depth_view = dv;
+            target.size = [w, h];
             render_state
                 .renderer
                 .write()
                 .update_egui_texture_from_wgpu_texture(
                     &render_state.device,
-                    &self.color_view,
+                    &target.color_view,
                     wgpu::FilterMode::Linear,
-                    self.egui_tex_id,
+                    target.egui_tex_id,
                 );
         }
 
@@ -368,9 +409,10 @@ impl ViewportRenderer {
             view_proj: camera.view_proj(aspect).to_cols_array_2d(),
             eye_pos: [eye.x, eye.y, eye.z, 1.0],
         };
+        let target = &self.targets[slot_idx];
         render_state
             .queue
-            .write_buffer(&self.cam_buffer, 0, bytemuck::bytes_of(&cam_u));
+            .write_buffer(&target.cam_buffer, 0, bytemuck::bytes_of(&cam_u));
 
         let batch = self.build_scene_batch(params);
         let dynamic_gpu = if !batch.indices.is_empty() {
@@ -387,10 +429,11 @@ impl ViewportRenderer {
                 });
 
         {
+            let target = &self.targets[slot_idx];
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tpcb_3d_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.color_view,
+                    view: &target.color_view,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
@@ -404,7 +447,7 @@ impl ViewportRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &target.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -417,7 +460,7 @@ impl ViewportRenderer {
             });
 
             rpass.set_pipeline(&self.pipeline);
-            rpass.set_bind_group(0, &self.cam_bind_group, &[]);
+            rpass.set_bind_group(0, &target.cam_bind_group, &[]);
 
             // Pass 1: Custom-sized Black/Silver Perfboard surface
             rpass.set_bind_group(1, &self.perfboard_bind_group, &[]);
@@ -464,10 +507,11 @@ impl ViewportRenderer {
         });
         scene.append_perfboard_frame(cols, rows, hovered_hole, p.view_from_below);
 
-        // Onboard LED glow (GPIO2 on ESP32, D13 on Uno/Nano, GP25 on Pico, PC13 on Blue Pill)
+        // Onboard LED glow (GPIO2 on ESP32, D13 on Uno/Nano, GP25 on Pico, PC13 on Blue Pill, GP16 on RP2040-Zero)
         let builtin_pin = match p.project.scene.board_id.as_str() {
             "arduino-uno" | "arduino-nano" | "stm32-bluepill" => 13,
             "rp2040-pico" => 25,
+            "waveshare-rp2040-zero" => 16,
             _ => 2,
         };
         if let Some(ps) = p.sim.pin_states.get(&builtin_pin)
@@ -854,7 +898,7 @@ mod tests {
 
         let assets_dir = workspace_root.join("assets");
         let registry = AssetRegistry::load_or_init(&assets_dir).expect("load_or_init assets");
-        assert_eq!(registry.boards.len(), 5);
+        assert_eq!(registry.boards.len(), 6);
         assert_eq!(registry.components.len(), 14);
 
         for id in registry.boards.keys() {
