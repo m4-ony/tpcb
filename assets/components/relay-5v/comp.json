@@ -1,0 +1,76 @@
+{
+  "id": "relay-5v",
+  "name": "Relay Module 5V",
+  "category": "actuator",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "vcc",
+      "name": "VCC",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "gnd",
+      "name": "GND",
+      "role": "gnd",
+      "anchor": "gnd"
+    },
+    {
+      "id": "in",
+      "name": "IN",
+      "role": "signal",
+      "anchor": "in"
+    }
+  ],
+  "sim": {
+    "type": "relay",
+    "forward_voltage": 5.0,
+    "forward_current_ma": 70.0,
+    "color": [
+      0.08,
+      0.5,
+      0.9
+    ],
+    "glow_intensity": 0.5,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "gnd": {
+      "pos": [
+        0.0,
+        0.0038,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "in": {
+      "pos": [
+        0.00254,
+        0.0038,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        -0.00254,
+        0.0038,
+        0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

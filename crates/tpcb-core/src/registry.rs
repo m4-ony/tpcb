@@ -95,8 +95,23 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
 
     write_comp_if_missing(
         &assets_dir.join("components").join("led-red"),
-        &default_led_red(),
+        &default_led("led-red", "LED Red (5mm)", [1.0, 0.18, 0.15]),
         || glb_gen::build_led_glb([0.92, 0.14, 0.14, 1.0]),
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("led-green"),
+        &default_led("led-green", "LED Green (5mm)", [0.16, 0.95, 0.32]),
+        || glb_gen::build_led_glb([0.14, 0.85, 0.26, 1.0]),
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("led-blue"),
+        &default_led("led-blue", "LED Blue (5mm)", [0.18, 0.48, 1.0]),
+        || glb_gen::build_led_glb([0.16, 0.42, 0.95, 1.0]),
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("led-yellow"),
+        &default_led("led-yellow", "LED Yellow (5mm)", [1.0, 0.85, 0.14]),
+        || glb_gen::build_led_glb([0.95, 0.78, 0.12, 1.0]),
     )?;
     write_comp_if_missing(
         &assets_dir.join("components").join("led-rgb"),
@@ -122,6 +137,31 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
         &assets_dir.join("components").join("servo-sg90"),
         &default_servo(),
         glb_gen::build_servo_glb,
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("potentiometer-10k"),
+        &default_potentiometer(),
+        glb_gen::build_potentiometer_glb,
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("buzzer-piezo"),
+        &default_buzzer(),
+        glb_gen::build_buzzer_glb,
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("dht22"),
+        &default_dht22(),
+        glb_gen::build_dht22_glb,
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("hcsr04"),
+        &default_hcsr04(),
+        glb_gen::build_hcsr04_glb,
+    )?;
+    write_comp_if_missing(
+        &assets_dir.join("components").join("relay-5v"),
+        &default_relay(),
+        glb_gen::build_relay_glb,
     )?;
 
     Ok(())
@@ -369,10 +409,10 @@ fn default_arduino_uno_board() -> BoardDef {
     }
 }
 
-fn default_led_red() -> ComponentDef {
+fn default_led(id: &str, name: &str, color: [f32; 3]) -> ComponentDef {
     ComponentDef {
-        id: "led-red".to_string(),
-        name: "LED Red (5mm)".to_string(),
+        id: id.to_string(),
+        name: name.to_string(),
         category: ComponentCategory::Led,
         model: "model.glb".to_string(),
         pins: vec![
@@ -393,23 +433,24 @@ fn default_led_red() -> ComponentDef {
             kind: SimType::Led,
             forward_voltage: 2.0,
             forward_current_ma: 20.0,
-            color: [1.0, 0.18, 0.15],
+            color,
             glow_intensity: 1.0,
             resistance_ohm: None,
         },
+        // Exact 2.54mm perfboard hole centers: Anode at (0, 0), Cathode at (+2.54mm, 0)
         anchors: BTreeMap::from([
             (
                 "anode".to_string(),
                 Anchor {
-                    pos: [-0.00127, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
+                    pos: [0.0, 0.0004, 0.0],
+                    normal: [0.0, 0.0, 1.0],
                 },
             ),
             (
                 "cathode".to_string(),
                 Anchor {
-                    pos: [0.00127, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
+                    pos: [0.00254, 0.0004, 0.0],
+                    normal: [0.0, 0.0, 1.0],
                 },
             ),
         ]),
@@ -457,34 +498,10 @@ fn default_led_rgb() -> ComponentDef {
             resistance_ohm: None,
         },
         anchors: BTreeMap::from([
-            (
-                "r".to_string(),
-                Anchor {
-                    pos: [-0.00381, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "cathode".to_string(),
-                Anchor {
-                    pos: [-0.00127, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "g".to_string(),
-                Anchor {
-                    pos: [0.00127, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "b".to_string(),
-                Anchor {
-                    pos: [0.00381, 0.0012, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
+            ("r".to_string(), Anchor { pos: [-0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("cathode".to_string(), Anchor { pos: [0.0, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("g".to_string(), Anchor { pos: [0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("b".to_string(), Anchor { pos: [0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
         ]),
     }
 }
@@ -518,20 +535,8 @@ fn default_button() -> ComponentDef {
             resistance_ohm: None,
         },
         anchors: BTreeMap::from([
-            (
-                "a".to_string(),
-                Anchor {
-                    pos: [-0.00254, 0.0016, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "b".to_string(),
-                Anchor {
-                    pos: [0.00254, 0.0016, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
+            ("a".to_string(), Anchor { pos: [0.0, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("b".to_string(), Anchor { pos: [0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
         ]),
     }
 }
@@ -539,7 +544,7 @@ fn default_button() -> ComponentDef {
 fn default_resistor() -> ComponentDef {
     ComponentDef {
         id: "resistor-220".to_string(),
-        name: "Widerstand 220 Ω".to_string(),
+        name: "Resistor 220 Ohm".to_string(),
         category: ComponentCategory::Passive,
         model: "model.glb".to_string(),
         pins: vec![
@@ -565,20 +570,8 @@ fn default_resistor() -> ComponentDef {
             resistance_ohm: Some(220.0),
         },
         anchors: BTreeMap::from([
-            (
-                "p1".to_string(),
-                Anchor {
-                    pos: [-0.00508, 0.0020, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "p2".to_string(),
-                Anchor {
-                    pos: [0.00508, 0.0020, 0.0],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
+            ("p1".to_string(), Anchor { pos: [-0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("p2".to_string(), Anchor { pos: [0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
         ]),
     }
 }
@@ -590,30 +583,10 @@ fn default_oled() -> ComponentDef {
         category: ComponentCategory::Display,
         model: "model.glb".to_string(),
         pins: vec![
-            ComponentPin {
-                id: "gnd".to_string(),
-                name: "GND".to_string(),
-                role: PinRole::Gnd,
-                anchor: Some("gnd".to_string()),
-            },
-            ComponentPin {
-                id: "vcc".to_string(),
-                name: "VCC".to_string(),
-                role: PinRole::Vcc,
-                anchor: Some("vcc".to_string()),
-            },
-            ComponentPin {
-                id: "scl".to_string(),
-                name: "SCL".to_string(),
-                role: PinRole::Scl,
-                anchor: Some("scl".to_string()),
-            },
-            ComponentPin {
-                id: "sda".to_string(),
-                name: "SDA".to_string(),
-                role: PinRole::Sda,
-                anchor: Some("sda".to_string()),
-            },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "scl".to_string(), name: "SCL".to_string(), role: PinRole::Scl, anchor: Some("scl".to_string()) },
+            ComponentPin { id: "sda".to_string(), name: "SDA".to_string(), role: PinRole::Sda, anchor: Some("sda".to_string()) },
         ],
         sim: SimSpec {
             kind: SimType::Display,
@@ -624,34 +597,10 @@ fn default_oled() -> ComponentDef {
             resistance_ohm: None,
         },
         anchors: BTreeMap::from([
-            (
-                "gnd".to_string(),
-                Anchor {
-                    pos: [-0.00381, 0.0048, -0.011],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "vcc".to_string(),
-                Anchor {
-                    pos: [-0.00127, 0.0048, -0.011],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "scl".to_string(),
-                Anchor {
-                    pos: [0.00127, 0.0048, -0.011],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "sda".to_string(),
-                Anchor {
-                    pos: [0.00381, 0.0048, -0.011],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
+            ("gnd".to_string(), Anchor { pos: [-0.00254, 0.0046, -0.01016], normal: [0.0, 1.0, 0.0] }),
+            ("vcc".to_string(), Anchor { pos: [0.0, 0.0046, -0.01016], normal: [0.0, 1.0, 0.0] }),
+            ("scl".to_string(), Anchor { pos: [0.00254, 0.0046, -0.01016], normal: [0.0, 1.0, 0.0] }),
+            ("sda".to_string(), Anchor { pos: [0.00508, 0.0046, -0.01016], normal: [0.0, 1.0, 0.0] }),
         ]),
     }
 }
@@ -663,24 +612,9 @@ fn default_servo() -> ComponentDef {
         category: ComponentCategory::Actuator,
         model: "model.glb".to_string(),
         pins: vec![
-            ComponentPin {
-                id: "gnd".to_string(),
-                name: "GND (Brown)".to_string(),
-                role: PinRole::Gnd,
-                anchor: Some("gnd".to_string()),
-            },
-            ComponentPin {
-                id: "vcc".to_string(),
-                name: "VCC (Red)".to_string(),
-                role: PinRole::Vcc,
-                anchor: Some("vcc".to_string()),
-            },
-            ComponentPin {
-                id: "pwm".to_string(),
-                name: "PWM (Orange)".to_string(),
-                role: PinRole::Signal,
-                anchor: Some("pwm".to_string()),
-            },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "pwm".to_string(), name: "PWM".to_string(), role: PinRole::Signal, anchor: Some("pwm".to_string()) },
         ],
         sim: SimSpec {
             kind: SimType::Servo,
@@ -691,27 +625,144 @@ fn default_servo() -> ComponentDef {
             resistance_ohm: None,
         },
         anchors: BTreeMap::from([
-            (
-                "gnd".to_string(),
-                Anchor {
-                    pos: [-0.00254, 0.0035, 0.0085],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "vcc".to_string(),
-                Anchor {
-                    pos: [0.0, 0.0035, 0.0085],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
-            (
-                "pwm".to_string(),
-                Anchor {
-                    pos: [0.00254, 0.0035, 0.0085],
-                    normal: [0.0, 1.0, 0.0],
-                },
-            ),
+            ("gnd".to_string(), Anchor { pos: [-0.00254, 0.0036, 0.00762], normal: [0.0, 1.0, 0.0] }),
+            ("vcc".to_string(), Anchor { pos: [0.0, 0.0036, 0.00762], normal: [0.0, 1.0, 0.0] }),
+            ("pwm".to_string(), Anchor { pos: [0.00254, 0.0036, 0.00762], normal: [0.0, 1.0, 0.0] }),
+        ]),
+    }
+}
+
+fn default_potentiometer() -> ComponentDef {
+    ComponentDef {
+        id: "potentiometer-10k".to_string(),
+        name: "Potentiometer 10k Ohm".to_string(),
+        category: ComponentCategory::Passive,
+        model: "model.glb".to_string(),
+        pins: vec![
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "wiper".to_string(), name: "OUT".to_string(), role: PinRole::Signal, anchor: Some("wiper".to_string()) },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Sensor,
+            forward_voltage: 0.0,
+            forward_current_ma: 1.0,
+            color: [0.15, 0.45, 0.85],
+            glow_intensity: 0.0,
+            resistance_ohm: Some(10_000.0),
+        },
+        anchors: BTreeMap::from([
+            ("vcc".to_string(), Anchor { pos: [-0.00254, 0.0004, 0.00508], normal: [0.0, 0.0, 1.0] }),
+            ("wiper".to_string(), Anchor { pos: [0.0, 0.0004, 0.00508], normal: [0.0, 0.0, 1.0] }),
+            ("gnd".to_string(), Anchor { pos: [0.00254, 0.0004, 0.00508], normal: [0.0, 0.0, 1.0] }),
+        ]),
+    }
+}
+
+fn default_buzzer() -> ComponentDef {
+    ComponentDef {
+        id: "buzzer-piezo".to_string(),
+        name: "Piezo Buzzer (5V)".to_string(),
+        category: ComponentCategory::Actuator,
+        model: "model.glb".to_string(),
+        pins: vec![
+            ComponentPin { id: "anode".to_string(), name: "+".to_string(), role: PinRole::Anode, anchor: Some("anode".to_string()) },
+            ComponentPin { id: "cathode".to_string(), name: "-".to_string(), role: PinRole::Cathode, anchor: Some("cathode".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Led,
+            forward_voltage: 3.0,
+            forward_current_ma: 15.0,
+            color: [0.95, 0.72, 0.18],
+            glow_intensity: 0.6,
+            resistance_ohm: None,
+        },
+        anchors: BTreeMap::from([
+            ("anode".to_string(), Anchor { pos: [0.0, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("cathode".to_string(), Anchor { pos: [0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+        ]),
+    }
+}
+
+fn default_dht22() -> ComponentDef {
+    ComponentDef {
+        id: "dht22".to_string(),
+        name: "DHT22 Temp/Humidity".to_string(),
+        category: ComponentCategory::Sensor,
+        model: "model.glb".to_string(),
+        pins: vec![
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "data".to_string(), name: "DATA".to_string(), role: PinRole::Signal, anchor: Some("data".to_string()) },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Sensor,
+            forward_voltage: 3.3,
+            forward_current_ma: 2.0,
+            color: [0.92, 0.94, 0.96],
+            glow_intensity: 0.2,
+            resistance_ohm: None,
+        },
+        anchors: BTreeMap::from([
+            ("vcc".to_string(), Anchor { pos: [-0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("data".to_string(), Anchor { pos: [0.0, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("gnd".to_string(), Anchor { pos: [0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+        ]),
+    }
+}
+
+fn default_hcsr04() -> ComponentDef {
+    ComponentDef {
+        id: "hcsr04".to_string(),
+        name: "HC-SR04 Ultrasonic".to_string(),
+        category: ComponentCategory::Sensor,
+        model: "model.glb".to_string(),
+        pins: vec![
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "trig".to_string(), name: "TRIG".to_string(), role: PinRole::Signal, anchor: Some("trig".to_string()) },
+            ComponentPin { id: "echo".to_string(), name: "ECHO".to_string(), role: PinRole::Signal, anchor: Some("echo".to_string()) },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Sensor,
+            forward_voltage: 5.0,
+            forward_current_ma: 15.0,
+            color: [0.10, 0.42, 0.84],
+            glow_intensity: 0.3,
+            resistance_ohm: None,
+        },
+        anchors: BTreeMap::from([
+            ("vcc".to_string(), Anchor { pos: [-0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("trig".to_string(), Anchor { pos: [0.0, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("echo".to_string(), Anchor { pos: [0.00254, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+            ("gnd".to_string(), Anchor { pos: [0.00508, 0.0004, 0.0], normal: [0.0, 0.0, 1.0] }),
+        ]),
+    }
+}
+
+fn default_relay() -> ComponentDef {
+    ComponentDef {
+        id: "relay-5v".to_string(),
+        name: "Relay Module 5V".to_string(),
+        category: ComponentCategory::Actuator,
+        model: "model.glb".to_string(),
+        pins: vec![
+            ComponentPin { id: "vcc".to_string(), name: "VCC".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+            ComponentPin { id: "in".to_string(), name: "IN".to_string(), role: PinRole::Signal, anchor: Some("in".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Relay,
+            forward_voltage: 5.0,
+            forward_current_ma: 70.0,
+            color: [0.08, 0.50, 0.90],
+            glow_intensity: 0.5,
+            resistance_ohm: None,
+        },
+        anchors: BTreeMap::from([
+            ("vcc".to_string(), Anchor { pos: [-0.00254, 0.0038, 0.0127], normal: [0.0, 1.0, 0.0] }),
+            ("gnd".to_string(), Anchor { pos: [0.0, 0.0038, 0.0127], normal: [0.0, 1.0, 0.0] }),
+            ("in".to_string(), Anchor { pos: [0.00254, 0.0038, 0.0127], normal: [0.0, 1.0, 0.0] }),
         ]),
     }
 }

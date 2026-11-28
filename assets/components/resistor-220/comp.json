@@ -1,6 +1,6 @@
 {
   "id": "resistor-220",
-  "name": "Widerstand 220 Ω",
+  "name": "Resistor 220 Ohm",
   "category": "passive",
   "model": "model.glb",
   "pins": [
@@ -33,25 +33,25 @@
     "p1": {
       "pos": [
         -0.00508,
-        0.002,
+        0.0004,
         0.0
       ],
       "normal": [
         0.0,
-        1.0,
-        0.0
+        0.0,
+        1.0
       ]
     },
     "p2": {
       "pos": [
         0.00508,
-        0.002,
+        0.0004,
         0.0
       ],
       "normal": [
         0.0,
-        1.0,
-        0.0
+        0.0,
+        1.0
       ]
     }
   }

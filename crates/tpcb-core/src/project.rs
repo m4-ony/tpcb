@@ -92,6 +92,7 @@ impl PlacedComponent {
 pub enum WireEndpoint {
     BoardPin { pin_id: u32 },
     ComponentPin { instance_id: u64, pin_id: String },
+    PerfboardHole { hx: i32, hz: i32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,6 +194,9 @@ impl SceneState {
                 let pin = def.find_pin(pin_id)?;
                 let anchor = def.pin_anchor(pin)?;
                 Some(inst.world_pin_pos(anchor.position()))
+            }
+            WireEndpoint::PerfboardHole { hx, hz } => {
+                Some(Vec3::new(*hx as f32 * 0.00254, 0.0002, *hz as f32 * 0.00254))
             }
         }
     }
@@ -665,6 +669,7 @@ pub fn analyze_pins(project: &Project, registry: &AssetRegistry) -> PinAnalysis 
                         comp_roles.entry(*instance_id).or_default().push(cp.role);
                     }
                 }
+                WireEndpoint::PerfboardHole { .. } => {}
             }
         }
 

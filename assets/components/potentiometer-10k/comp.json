@@ -1,0 +1,76 @@
+{
+  "id": "potentiometer-10k",
+  "name": "Potentiometer 10k Ohm",
+  "category": "passive",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "vcc",
+      "name": "VCC",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "wiper",
+      "name": "OUT",
+      "role": "signal",
+      "anchor": "wiper"
+    },
+    {
+      "id": "gnd",
+      "name": "GND",
+      "role": "gnd",
+      "anchor": "gnd"
+    }
+  ],
+  "sim": {
+    "type": "sensor",
+    "forward_voltage": 0.0,
+    "forward_current_ma": 1.0,
+    "color": [
+      0.15,
+      0.45,
+      0.85
+    ],
+    "glow_intensity": 0.0,
+    "resistance_ohm": 10000.0
+  },
+  "anchors": {
+    "gnd": {
+      "pos": [
+        0.00254,
+        0.0004,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        -0.00254,
+        0.0004,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "wiper": {
+      "pos": [
+        0.0,
+        0.0004,
+        0.00508
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  }
+}

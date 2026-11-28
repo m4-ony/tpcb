@@ -1,0 +1,58 @@
+{
+  "id": "buzzer-piezo",
+  "name": "Piezo Buzzer (5V)",
+  "category": "actuator",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "anode",
+      "name": "+",
+      "role": "anode",
+      "anchor": "anode"
+    },
+    {
+      "id": "cathode",
+      "name": "-",
+      "role": "cathode",
+      "anchor": "cathode"
+    }
+  ],
+  "sim": {
+    "type": "led",
+    "forward_voltage": 3.0,
+    "forward_current_ma": 15.0,
+    "color": [
+      0.95,
+      0.72,
+      0.18
+    ],
+    "glow_intensity": 0.6,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "anode": {
+      "pos": [
+        0.0,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "cathode": {
+      "pos": [
+        0.00508,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  }
+}

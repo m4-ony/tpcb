@@ -710,100 +710,94 @@ pub fn build_arduino_uno_glb() -> Vec<u8> {
     b.finish()
 }
 
-/// Smooth 5mm Through-Hole LED replica with cylindrical epoxy body, hemisphere dome, flange rim & leads.
+/// Smooth 5mm Through-Hole LED replica with leads entering two adjacent 2.54mm perfboard holes (x = 0.0, x = +2.54mm).
 pub fn build_led_glb(dome_color: [f32; 4]) -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let lead = [0.84, 0.86, 0.90, 1.0];
-    // Anode (+) and Cathode (-) metallic leads
-    b.add_box([-0.00127, 0.0024, 0.0], [0.00026, 0.0024, 0.00026], lead, 0.92, 0.18);
-    b.add_box([ 0.00127, 0.0024, 0.0], [0.00026, 0.0024, 0.00026], lead, 0.92, 0.18);
-    // Base flange collar (5.8mm dia)
-    b.add_cylinder_y([0.0, 0.0050, 0.0], 0.0029, 0.0009, 20, dome_color, 0.05, 0.20);
-    // Main 5mm cylindrical epoxy body
-    b.add_cylinder_y([0.0, 0.0078, 0.0], 0.0025, 0.0048, 20, dome_color, 0.05, 0.16);
-    // Smooth hemispherical 5mm dome
-    b.add_hemisphere_y([0.0, 0.0102, 0.0], 0.0025, 8, 20, dome_color, 0.05, 0.14);
+    // Leads extend from y = -1.4mm (inside perfboard hole) up to y = +4.8mm (LED base)
+    b.add_box([0.0,     0.0017, 0.0], [0.00025, 0.0031, 0.00025], lead, 0.92, 0.18);
+    b.add_box([0.00254, 0.0017, 0.0], [0.00025, 0.0031, 0.00025], lead, 0.92, 0.18);
+    // Centered at x = +1.27mm between the two 2.54mm perfboard holes
+    let cx = 0.00127;
+    b.add_cylinder_y([cx, 0.0052, 0.0], 0.0028, 0.0009, 24, dome_color, 0.05, 0.20);
+    b.add_cylinder_y([cx, 0.0080, 0.0], 0.00245, 0.0048, 24, dome_color, 0.05, 0.16);
+    b.add_hemisphere_y([cx, 0.0104, 0.0], 0.00245, 10, 24, dome_color, 0.05, 0.14);
     b.finish()
 }
 
-/// Smooth 5mm RGB Common-Cathode LED replica with 4 leads and frosted translucent dome.
+/// Smooth 5mm RGB Common-Cathode LED with 4 leads entering 4 consecutive 2.54mm perfboard holes.
 pub fn build_rgb_led_glb() -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let lead = [0.84, 0.86, 0.90, 1.0];
-    for x in [-0.00381, -0.00127, 0.00127, 0.00381] {
-        b.add_box([x, 0.0024, 0.0], [0.00024, 0.0024, 0.00024], lead, 0.92, 0.18);
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        b.add_box([x, 0.0017, 0.0], [0.00024, 0.0031, 0.00024], lead, 0.92, 0.18);
     }
+    let cx = 0.00127;
     let frosted = [0.90, 0.93, 0.97, 1.0];
-    b.add_cylinder_y([0.0, 0.0050, 0.0], 0.0032, 0.0009, 20, frosted, 0.05, 0.25);
-    b.add_cylinder_y([0.0, 0.0078, 0.0], 0.0028, 0.0048, 20, frosted, 0.05, 0.22);
-    b.add_hemisphere_y([0.0, 0.0102, 0.0], 0.0028, 8, 20, frosted, 0.05, 0.20);
+    b.add_cylinder_y([cx, 0.0052, 0.0], 0.0031, 0.0009, 24, frosted, 0.05, 0.25);
+    b.add_cylinder_y([cx, 0.0080, 0.0], 0.00275, 0.0048, 24, frosted, 0.05, 0.22);
+    b.add_hemisphere_y([cx, 0.0104, 0.0], 0.00275, 10, 24, frosted, 0.05, 0.20);
     b.finish()
 }
 
-/// 6x6mm Through-Hole Tactile Pushbutton replica with cylindrical actuator and 4 corner rivets.
+/// 6x6mm Through-Hole Tactile Pushbutton with leads at exact 2-hole pitch (0.0 and +5.08mm).
 pub fn build_button_glb() -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let metal = [0.80, 0.82, 0.86, 1.0];
-    b.add_box([0.0, 0.0022, 0.0], [0.0032, 0.0018, 0.0032], [0.10, 0.10, 0.12, 1.0], 0.08, 0.65);
-    b.add_box([0.0, 0.0041, 0.0], [0.0030, 0.00022, 0.0030], metal, 0.88, 0.22);
-    // 4 black corner heat-stake rivets
+    let cx = 0.00254;
+    b.add_box([cx, 0.0022, 0.0], [0.0032, 0.0018, 0.0032], [0.10, 0.10, 0.12, 1.0], 0.08, 0.65);
+    b.add_box([cx, 0.0041, 0.0], [0.0030, 0.00022, 0.0030], metal, 0.88, 0.22);
     for sx in [-0.0022, 0.0022] {
         for sz in [-0.0022, 0.0022] {
-            b.add_cylinder_y([sx, 0.0043, sz], 0.00042, 0.00024, 10, [0.08, 0.08, 0.10, 1.0], 0.05, 0.6);
+            b.add_cylinder_y([cx + sx, 0.0043, sz], 0.00042, 0.00024, 12, [0.08, 0.08, 0.10, 1.0], 0.05, 0.6);
         }
     }
-    // Cylindrical plunger cap
-    b.add_cylinder_y([0.0, 0.0054, 0.0], 0.00175, 0.0022, 18, [0.86, 0.20, 0.18, 1.0], 0.08, 0.35);
-    b.add_box([-0.00254, 0.0009, 0.0], [0.00035, 0.0009, 0.00035], metal, 0.92, 0.2);
-    b.add_box([ 0.00254, 0.0009, 0.0], [0.00035, 0.0009, 0.00035], metal, 0.92, 0.2);
+    b.add_cylinder_y([cx, 0.0054, 0.0], 0.00175, 0.0022, 20, [0.86, 0.20, 0.18, 1.0], 0.08, 0.35);
+    // Leads extending into perfboard holes at x=0 and x=+5.08mm
+    b.add_box([0.0,     0.0003, 0.0], [0.00032, 0.0016, 0.00032], metal, 0.92, 0.2);
+    b.add_box([0.00508, 0.0003, 0.0], [0.00032, 0.0016, 0.00032], metal, 0.92, 0.2);
     b.finish()
 }
 
-/// 1/4W Axial 220 Ohm Resistor replica with cylindrical body, flared end caps & color bands.
+/// 1/4W Axial 220 Ohm Resistor spanning 4 perfboard holes (-5.08mm to +5.08mm).
 pub fn build_resistor_glb() -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let lead = [0.84, 0.86, 0.90, 1.0];
     let ceramic = [0.85, 0.74, 0.54, 1.0];
-    // Horizontal & bent vertical leads
-    b.add_cylinder_x([0.0, 0.0026, 0.0], 0.00028, 0.0102, 10, lead, 0.92, 0.18);
-    b.add_cylinder_y([-0.00508, 0.0013, 0.0], 0.00028, 0.0026, 10, lead, 0.92, 0.18);
-    b.add_cylinder_y([ 0.00508, 0.0013, 0.0], 0.00028, 0.0026, 10, lead, 0.92, 0.18);
-    // Cylindrical resistor body + flared end bells
-    b.add_cylinder_x([0.0, 0.0026, 0.0], 0.00105, 0.0046, 18, ceramic, 0.05, 0.55);
-    b.add_cylinder_x([-0.0024, 0.0026, 0.0], 0.00122, 0.0014, 18, ceramic, 0.05, 0.55);
-    b.add_cylinder_x([ 0.0024, 0.0026, 0.0], 0.00122, 0.0014, 18, ceramic, 0.05, 0.55);
-    // 220 Ohm 5% bands: Red, Red, Brown, Gold
-    b.add_cylinder_x([-0.0016, 0.0026, 0.0], 0.00109, 0.00048, 18, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
-    b.add_cylinder_x([-0.0006, 0.0026, 0.0], 0.00109, 0.00048, 18, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
-    b.add_cylinder_x([ 0.0004, 0.0026, 0.0], 0.00109, 0.00048, 18, [0.42, 0.22, 0.08, 1.0], 0.08, 0.38);
-    b.add_cylinder_x([ 0.0017, 0.0026, 0.0], 0.00109, 0.00048, 18, [0.88, 0.72, 0.20, 1.0], 0.88, 0.22);
+    b.add_cylinder_x([0.0, 0.0026, 0.0], 0.00028, 0.0102, 12, lead, 0.92, 0.18);
+    b.add_cylinder_y([-0.00508, 0.0007, 0.0], 0.00028, 0.0038, 12, lead, 0.92, 0.18);
+    b.add_cylinder_y([ 0.00508, 0.0007, 0.0], 0.00028, 0.0038, 12, lead, 0.92, 0.18);
+    b.add_cylinder_x([0.0, 0.0026, 0.0], 0.00105, 0.0046, 20, ceramic, 0.05, 0.55);
+    b.add_cylinder_x([-0.0024, 0.0026, 0.0], 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
+    b.add_cylinder_x([ 0.0024, 0.0026, 0.0], 0.00122, 0.0014, 20, ceramic, 0.05, 0.55);
+    b.add_cylinder_x([-0.0016, 0.0026, 0.0], 0.00109, 0.00048, 20, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
+    b.add_cylinder_x([-0.0006, 0.0026, 0.0], 0.00109, 0.00048, 20, [0.86, 0.12, 0.12, 1.0], 0.08, 0.38);
+    b.add_cylinder_x([ 0.0004, 0.0026, 0.0], 0.00109, 0.00048, 20, [0.42, 0.22, 0.08, 1.0], 0.08, 0.38);
+    b.add_cylinder_x([ 0.0017, 0.0026, 0.0], 0.00109, 0.00048, 20, [0.88, 0.72, 0.20, 1.0], 0.88, 0.22);
     b.finish()
 }
 
-/// 0.96" OLED SSD1306 I2C Breakout Module replica with mounting holes, glass bezel & flex ribbon.
+/// 0.96" OLED SSD1306 I2C Breakout Module with 4-pin header aligned to 2.54mm holes.
 pub fn build_oled_glb() -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let pcb_top = 0.0016;
     let gold = [0.88, 0.72, 0.24, 1.0];
-    b.add_box([0.0, 0.0008, 0.0], [0.0135, 0.0008, 0.0135], [0.06, 0.22, 0.56, 1.0], 0.08, 0.58);
-    for &(mx, mz) in &[(-0.0112, -0.0112), (0.0112, -0.0112), (-0.0112, 0.0112), (0.0112, 0.0112)] {
+    b.add_box([0.00127, 0.0008, 0.0], [0.0135, 0.0008, 0.0135], [0.06, 0.22, 0.56, 1.0], 0.08, 0.58);
+    for &(mx, mz) in &[(-0.010, -0.0112), (0.0125, -0.0112), (-0.010, 0.0112), (0.0125, 0.0112)] {
         b.add_mounting_hole(mx, pcb_top, mz, 0.0015, 0.00095);
     }
-    // Glass OLED panel + glossy black active display area
-    b.add_box([0.0, pcb_top + 0.00065, 0.0015], [0.0124, 0.00065, 0.0086], [0.03, 0.04, 0.06, 1.0], 0.25, 0.12);
-    b.add_box([0.0, pcb_top + 0.00132, 0.0012], [0.0108, 0.00004, 0.0056], [0.015, 0.025, 0.045, 1.0], 0.15, 0.08);
-    // Copper flex FPC ribbon at bottom edge
-    b.add_box([0.0, pcb_top + 0.00035, 0.0106], [0.0052, 0.00025, 0.0012], [0.76, 0.44, 0.14, 1.0], 0.4, 0.4);
-    // 4-pin I2C header (GND, VCC, SCL, SDA)
-    for x in [-0.00381, -0.00127, 0.00127, 0.00381] {
-        b.add_cylinder_y([x, pcb_top + 0.00004, -0.0110], 0.00092, 0.00008, 12, gold, 0.9, 0.22);
-        b.add_box([x, pcb_top + 0.0012, -0.0110], [0.0011, 0.0012, 0.0011], [0.06, 0.06, 0.07, 1.0], 0.05, 0.8);
-        b.add_box([x, pcb_top + 0.0028, -0.0110], [0.00032, 0.0020, 0.00032], gold, 0.94, 0.18);
+    b.add_box([0.00127, pcb_top + 0.00065, 0.0015], [0.0124, 0.00065, 0.0086], [0.03, 0.04, 0.06, 1.0], 0.25, 0.12);
+    b.add_box([0.00127, pcb_top + 0.00132, 0.0012], [0.0108, 0.00004, 0.0056], [0.015, 0.025, 0.045, 1.0], 0.15, 0.08);
+    b.add_box([0.00127, pcb_top + 0.00035, 0.0106], [0.0052, 0.00025, 0.0012], [0.76, 0.44, 0.14, 1.0], 0.4, 0.4);
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        b.add_cylinder_y([x, pcb_top + 0.00004, -0.01016], 0.00092, 0.00008, 12, gold, 0.9, 0.22);
+        b.add_box([x, pcb_top + 0.0012, -0.01016], [0.0011, 0.0012, 0.0011], [0.06, 0.06, 0.07, 1.0], 0.05, 0.8);
+        b.add_box([x, pcb_top + 0.0028, -0.01016], [0.00032, 0.0020, 0.00032], gold, 0.94, 0.18);
     }
     b.finish()
 }
 
-/// SG90 9g Micro Servo replica with translucent blue housing, cylindrical gearbox & spline shaft.
+/// SG90 9g Micro Servo replica with 3-pin Dupont header aligned to 2.54mm holes.
 pub fn build_servo_glb() -> Vec<u8> {
     let mut b = GlbBuilder::new();
     let blue = [0.10, 0.40, 0.84, 1.0];
@@ -811,14 +805,90 @@ pub fn build_servo_glb() -> Vec<u8> {
     let gold = [0.88, 0.72, 0.24, 1.0];
     b.add_box([0.0, 0.0082, 0.0], [0.0112, 0.0082, 0.0061], blue, 0.08, 0.30);
     b.add_box([0.0, 0.0115, 0.0], [0.0160, 0.0011, 0.0061], blue, 0.08, 0.30);
-    // Cylindrical primary & secondary gear domes
-    b.add_cylinder_y([-0.0052, 0.0178, 0.0], 0.0058, 0.0032, 20, blue, 0.08, 0.28);
-    b.add_cylinder_y([ 0.0010, 0.0173, 0.0], 0.0028, 0.0022, 16, blue, 0.08, 0.28);
-    // White spline output shaft
-    b.add_cylinder_y([-0.0052, 0.0202, 0.0], 0.0022, 0.0022, 16, white, 0.05, 0.35);
-    // 3-pin Dupont wire header (GND, VCC, PWM)
+    b.add_cylinder_y([-0.0052, 0.0178, 0.0], 0.0058, 0.0032, 24, blue, 0.08, 0.28);
+    b.add_cylinder_y([ 0.0010, 0.0173, 0.0], 0.0028, 0.0022, 18, blue, 0.08, 0.28);
+    b.add_cylinder_y([-0.0052, 0.0202, 0.0], 0.0022, 0.0022, 18, white, 0.05, 0.35);
     for x in [-0.00254, 0.0, 0.00254] {
-        b.add_box([x, 0.0020, 0.0085], [0.00035, 0.0016, 0.00035], gold, 0.92, 0.2);
+        b.add_box([x, 0.0018, 0.00762], [0.00035, 0.0018, 0.00035], gold, 0.92, 0.2);
+    }
+    b.finish()
+}
+
+/// 10k Ohm Rotary Potentiometer (blue trimmer/panel body + metallic shaft + 3 pins at 2.54mm pitch).
+pub fn build_potentiometer_glb() -> Vec<u8> {
+    let mut b = GlbBuilder::new();
+    let metal = [0.82, 0.84, 0.88, 1.0];
+    b.add_box([0.0, 0.0046, 0.0], [0.0048, 0.0046, 0.0048], [0.12, 0.36, 0.78, 1.0], 0.08, 0.45);
+    b.add_cylinder_y([0.0, 0.0108, 0.0], 0.0034, 0.0032, 20, metal, 0.88, 0.22);
+    b.add_cylinder_y([0.0, 0.0165, 0.0], 0.0026, 0.0084, 20, [0.12, 0.12, 0.14, 1.0], 0.1, 0.5);
+    b.add_box([0.0, 0.0208, 0.0014], [0.0004, 0.0002, 0.0010], [0.95, 0.95, 0.95, 1.0], 0.0, 0.5);
+    for x in [-0.00254, 0.0, 0.00254] {
+        b.add_box([x, 0.0005, 0.00508], [0.00032, 0.0018, 0.00032], metal, 0.92, 0.2);
+    }
+    b.finish()
+}
+
+/// 12mm Active Piezo Buzzer (black cylindrical housing + sound port + 2 pins at 5.08mm pitch).
+pub fn build_buzzer_glb() -> Vec<u8> {
+    let mut b = GlbBuilder::new();
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    let cx = 0.00254;
+    b.add_cylinder_y([cx, 0.0048, 0.0], 0.0060, 0.0092, 28, [0.07, 0.07, 0.08, 1.0], 0.08, 0.42);
+    b.add_cylinder_y([cx, 0.00945, 0.0], 0.0018, 0.0002, 18, [0.72, 0.62, 0.22, 1.0], 0.88, 0.25);
+    b.add_box([0.0,     0.0003, 0.0], [0.00032, 0.0016, 0.00032], metal, 0.92, 0.2);
+    b.add_box([0.00508, 0.0003, 0.0], [0.00032, 0.0016, 0.00032], metal, 0.92, 0.2);
+    b.finish()
+}
+
+/// DHT22 Digital Temperature & Humidity Sensor (white louvered body + 3 pins at 2.54mm pitch).
+pub fn build_dht22_glb() -> Vec<u8> {
+    let mut b = GlbBuilder::new();
+    let white = [0.92, 0.93, 0.95, 1.0];
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    b.add_box([0.0, 0.0085, 0.0], [0.0075, 0.0075, 0.0038], white, 0.05, 0.42);
+    for row in 0..4 {
+        let y = 0.0055 + row as f32 * 0.0022;
+        b.add_box([0.0, y, 0.00385], [0.0056, 0.0005, 0.00012], [0.16, 0.18, 0.20, 1.0], 0.0, 0.8);
+    }
+    for x in [-0.00254, 0.0, 0.00254] {
+        b.add_box([x, 0.0008, 0.0], [0.00030, 0.0022, 0.00030], metal, 0.92, 0.2);
+    }
+    b.finish()
+}
+
+/// HC-SR04 Ultrasonic Distance Sensor (blue PCB + dual metallic cylinders + 4 pins at 2.54mm pitch).
+pub fn build_hcsr04_glb() -> Vec<u8> {
+    let mut b = GlbBuilder::new();
+    let blue = [0.06, 0.28, 0.62, 1.0];
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    let cx = 0.00127;
+    b.add_box([cx, 0.0110, 0.0], [0.0220, 0.0100, 0.0008], blue, 0.1, 0.55);
+    // Dual metallic ultrasonic transducer barrels facing +Z
+    for sx in [-0.0125, 0.0125] {
+        b.add_box([cx + sx, 0.0110, 0.0062], [0.0074, 0.0074, 0.0056], metal, 0.90, 0.22);
+        b.add_box([cx + sx, 0.0110, 0.0119], [0.0060, 0.0060, 0.0002], [0.15, 0.16, 0.18, 1.0], 0.4, 0.5);
+    }
+    for x in [-0.00254, 0.0, 0.00254, 0.00508] {
+        b.add_box([x, 0.0008, 0.0], [0.00032, 0.0022, 0.00032], [0.88, 0.72, 0.24, 1.0], 0.92, 0.2);
+    }
+    b.finish()
+}
+
+/// 5V Relay Module (SRD-05VDC blue cube + green screw terminal + 3-pin header at 2.54mm pitch).
+pub fn build_relay_glb() -> Vec<u8> {
+    let mut b = GlbBuilder::new();
+    let pcb_top = 0.0016;
+    let gold = [0.88, 0.72, 0.24, 1.0];
+    b.add_box([0.0, 0.0008, 0.0], [0.0130, 0.0008, 0.0170], [0.08, 0.18, 0.42, 1.0], 0.1, 0.6);
+    // Blue SRD-05VDC relay cube
+    b.add_box([0.0, pcb_top + 0.0078, -0.0010], [0.0078, 0.0078, 0.0095], [0.08, 0.46, 0.88, 1.0], 0.08, 0.35);
+    // Green 3-way screw terminal block
+    b.add_box([0.0, pcb_top + 0.0046, -0.0135], [0.0078, 0.0046, 0.0034], [0.12, 0.54, 0.22, 1.0], 0.08, 0.5);
+    for sx in [-0.0050, 0.0, 0.0050] {
+        b.add_cylinder_y([sx, pcb_top + 0.0094, -0.0135], 0.0016, 0.0004, 12, [0.82, 0.84, 0.88, 1.0], 0.9, 0.22);
+    }
+    for x in [-0.00254, 0.0, 0.00254] {
+        b.add_box([x, pcb_top + 0.0016, 0.0127], [0.00035, 0.0022, 0.00035], gold, 0.92, 0.2);
     }
     b.finish()
 }

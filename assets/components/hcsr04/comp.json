@@ -1,0 +1,94 @@
+{
+  "id": "hcsr04",
+  "name": "HC-SR04 Ultrasonic",
+  "category": "sensor",
+  "model": "model.glb",
+  "pins": [
+    {
+      "id": "vcc",
+      "name": "VCC",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "trig",
+      "name": "TRIG",
+      "role": "signal",
+      "anchor": "trig"
+    },
+    {
+      "id": "echo",
+      "name": "ECHO",
+      "role": "signal",
+      "anchor": "echo"
+    },
+    {
+      "id": "gnd",
+      "name": "GND",
+      "role": "gnd",
+      "anchor": "gnd"
+    }
+  ],
+  "sim": {
+    "type": "sensor",
+    "forward_voltage": 5.0,
+    "forward_current_ma": 15.0,
+    "color": [
+      0.1,
+      0.42,
+      0.84
+    ],
+    "glow_intensity": 0.3,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "echo": {
+      "pos": [
+        0.00254,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "gnd": {
+      "pos": [
+        0.00508,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "trig": {
+      "pos": [
+        0.0,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        -0.00254,
+        0.0004,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  }
+}

@@ -1,6 +1,158 @@
 use glam::{Quat, Vec3};
 use tpcb_core::{AssetRegistry, Project, WireEndpoint};
 
+#[derive(Debug, Clone, Copy)]
+pub struct Aabb3D {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Aabb3D {
+    pub fn intersects(&self, other: &Self) -> bool {
+        self.min.x < other.max.x
+            && self.max.x > other.min.x
+            && self.min.y < other.max.y
+            && self.max.y > other.min.y
+            && self.min.z < other.max.z
+            && self.max.z > other.min.z
+    }
+
+    pub fn contains_padded(&self, p: Vec3, pad: f32) -> bool {
+        p.x >= self.min.x - pad
+            && p.x <= self.max.x + pad
+            && p.y >= self.min.y - pad
+            && p.y <= self.max.y + pad
+            && p.z >= self.min.z - pad
+            && p.z <= self.max.z + pad
+    }
+}
+
+pub fn board_hitbox(board_id: &str) -> Aabb3D {
+    if board_id == "arduino-uno" {
+        Aabb3D {
+            min: Vec3::new(-0.0275, 0.0, -0.0365),
+            max: Vec3::new(0.0275, 0.0135, 0.0355),
+        }
+    } else {
+        Aabb3D {
+            min: Vec3::new(-0.0155, 0.0, -0.0270),
+            max: Vec3::new(0.0155, 0.0085, 0.0275),
+        }
+    }
+}
+
+pub fn component_local_bounds(comp_id: &str) -> (Vec3, Vec3) {
+    match comp_id {
+        "led-red" | "led-green" | "led-blue" | "led-yellow" => (
+            Vec3::new(-0.0020, 0.0, -0.0032),
+            Vec3::new(0.0046, 0.0135, 0.0032),
+        ),
+        "led-rgb" => (
+            Vec3::new(-0.0034, 0.0, -0.0036),
+            Vec3::new(0.0060, 0.0138, 0.0036),
+        ),
+        "button" => (
+            Vec3::new(-0.0012, 0.0, -0.0038),
+            Vec3::new(0.0063, 0.0072, 0.0038),
+        ),
+        "resistor-220" => (
+            Vec3::new(-0.0058, 0.0, -0.0022),
+            Vec3::new(0.0058, 0.0045, 0.0022),
+        ),
+        "oled-ssd1306" => (
+            Vec3::new(-0.0130, 0.0, -0.0140),
+            Vec3::new(0.0155, 0.0065, 0.0140),
+        ),
+        "servo-sg90" => (
+            Vec3::new(-0.0165, 0.0, -0.0068),
+            Vec3::new(0.0165, 0.0230, 0.0092),
+        ),
+        "potentiometer-10k" => (
+            Vec3::new(-0.0055, 0.0, -0.0055),
+            Vec3::new(0.0055, 0.0215, 0.0065),
+        ),
+        "buzzer-piezo" => (
+            Vec3::new(-0.0040, 0.0, -0.0065),
+            Vec3::new(0.0092, 0.0102, 0.0065),
+        ),
+        "dht22" => (
+            Vec3::new(-0.0080, 0.0, -0.0045),
+            Vec3::new(0.0080, 0.0168, 0.0045),
+        ),
+        "hcsr04" => (
+            Vec3::new(-0.0215, 0.0, -0.0020),
+            Vec3::new(0.0240, 0.0215, 0.0128),
+        ),
+        "relay-5v" => (
+            Vec3::new(-0.0135, 0.0, -0.0175),
+            Vec3::new(0.0135, 0.0180, 0.0175),
+        ),
+        _ => (
+            Vec3::new(-0.0050, 0.0, -0.0050),
+            Vec3::new(0.0050, 0.0120, 0.0050),
+        ),
+    }
+}
+
+pub fn component_hitbox(comp_id: &str, pos: [f32; 3], rot_deg: f32) -> Aabb3D {
+    let (lmin, lmax) = component_local_bounds(comp_id);
+    let rot = Quat::from_rotation_y(rot_deg.to_radians());
+    let base = Vec3::from_array(pos);
+    let corners = [
+        Vec3::new(lmin.x, lmin.y, lmin.z),
+        Vec3::new(lmax.x, lmin.y, lmin.z),
+        Vec3::new(lmin.x, lmax.y, lmin.z),
+        Vec3::new(lmax.x, lmax.y, lmin.z),
+        Vec3::new(lmin.x, lmin.y, lmax.z),
+        Vec3::new(lmax.x, lmin.y, lmax.z),
+        Vec3::new(lmin.x, lmax.y, lmax.z),
+        Vec3::new(lmax.x, lmax.y, lmax.z),
+    ];
+    let mut wmin = Vec3::splat(f32::INFINITY);
+    let mut wmax = Vec3::splat(f32::NEG_INFINITY);
+    for c in corners {
+        let wp = base + rot * c;
+        wmin = wmin.min(wp);
+        wmax = wmax.max(wp);
+    }
+    Aabb3D {
+        min: wmin,
+        max: wmax,
+    }
+}
+
+pub fn can_place_component(
+    comp_id: &str,
+    candidate_pos: [f32; 3],
+    rot_deg: f32,
+    ignore_instance_id: Option<u64>,
+    project: &Project,
+) -> bool {
+    let cand = component_hitbox(comp_id, candidate_pos, rot_deg);
+    if cand.intersects(&board_hitbox(&project.scene.board_id)) {
+        return false;
+    }
+    for other in &project.scene.components {
+        if Some(other.instance_id) == ignore_instance_id {
+            continue;
+        }
+        let ohb = component_hitbox(&other.comp_id, other.position, other.rotation_deg);
+        if cand.intersects(&ohb) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn collect_scene_hitboxes(project: &Project) -> Vec<Aabb3D> {
+    let mut out = Vec::with_capacity(project.scene.components.len() + 1);
+    out.push(board_hitbox(&project.scene.board_id));
+    for inst in &project.scene.components {
+        out.push(component_hitbox(&inst.comp_id, inst.position, inst.rotation_deg));
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum PickTarget {
     BoardPin {
@@ -86,11 +238,19 @@ pub fn ray_plane_y(orig: Vec3, dir: Vec3, plane_y: f32) -> Option<Vec3> {
     }
 }
 
-pub fn snap_grid_1_27mm(p: Vec3) -> [f32; 3] {
-    let step = 0.00127; // 1.27mm half-header grid
-    let x = ((p.x / step).round() * step).clamp(-0.095, 0.095);
-    let z = ((p.z / step).round() * step).clamp(-0.095, 0.095);
-    [x, 0.0, z]
+use crate::mesh::{PERFBOARD_HALF_X, PERFBOARD_HALF_Z, PERFBOARD_PITCH};
+
+pub fn snap_perfboard_hole_coords(p: Vec3) -> (i32, i32) {
+    let max_x = ((PERFBOARD_HALF_X / PERFBOARD_PITCH).floor() as i32) - 1;
+    let max_z = ((PERFBOARD_HALF_Z / PERFBOARD_PITCH).floor() as i32) - 1;
+    let hx = (p.x / PERFBOARD_PITCH).round().clamp(-max_x as f32, max_x as f32) as i32;
+    let hz = (p.z / PERFBOARD_PITCH).round().clamp(-max_z as f32, max_z as f32) as i32;
+    (hx, hz)
+}
+
+pub fn snap_perfboard_hole(p: Vec3) -> [f32; 3] {
+    let (hx, hz) = snap_perfboard_hole_coords(p);
+    [hx as f32 * PERFBOARD_PITCH, 0.0, hz as f32 * PERFBOARD_PITCH]
 }
 
 pub fn pick_scene(
@@ -158,14 +318,7 @@ pub fn pick_scene(
         let local_orig = inv_rot * (orig - center);
         let local_dir = inv_rot * dir;
 
-        let (half_x, half_y, half_z) = match inst.comp_id.as_str() {
-            "oled-ssd1306" => (0.014, 0.005, 0.014),
-            "servo-sg90" => (0.015, 0.021, 0.008),
-            "resistor-220" => (0.006, 0.004, 0.0025),
-            _ => (0.0048, 0.011, 0.0048),
-        };
-        let min = Vec3::new(-half_x, 0.0, -half_z);
-        let max = Vec3::new(half_x, half_y, half_z);
+        let (min, max) = component_local_bounds(&inst.comp_id);
 
         if let Some(t) = ray_aabb_hit(local_orig, local_dir, min, max)
             && best_comp.as_ref().is_none_or(|(best_t, _)| t < *best_t)

@@ -6,19 +6,19 @@
   "pins": [
     {
       "id": "gnd",
-      "name": "GND (Brown)",
+      "name": "GND",
       "role": "gnd",
       "anchor": "gnd"
     },
     {
       "id": "vcc",
-      "name": "VCC (Red)",
+      "name": "VCC",
       "role": "vcc",
       "anchor": "vcc"
     },
     {
       "id": "pwm",
-      "name": "PWM (Orange)",
+      "name": "PWM",
       "role": "signal",
       "anchor": "pwm"
     }
@@ -39,8 +39,8 @@
     "gnd": {
       "pos": [
         -0.00254,
-        0.0035,
-        0.0085
+        0.0036,
+        0.00762
       ],
       "normal": [
         0.0,
@@ -51,8 +51,8 @@
     "pwm": {
       "pos": [
         0.00254,
-        0.0035,
-        0.0085
+        0.0036,
+        0.00762
       ],
       "normal": [
         0.0,
@@ -63,8 +63,8 @@
     "vcc": {
       "pos": [
         0.0,
-        0.0035,
-        0.0085
+        0.0036,
+        0.00762
       ],
       "normal": [
         0.0,
