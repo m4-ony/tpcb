@@ -20,7 +20,7 @@ pub fn build_board_meshes(board_id: &str) -> (CpuMesh, CpuMesh) {
         "arduino-nano" => (0.0091, 0.0224),
         "rp2040-pico" => (0.0104, 0.0254),
         "stm32-bluepill" => (0.0113, 0.0264),
-        "waveshare-rp2040-zero" => (0.0089, 0.0165),
+        "waveshare-rp2040-zero" => (0.0082, 0.0115),
         _ => (0.0139, 0.0257),
     };
     let pcb_top_quad = build_uv_pcb_top_quad(hx, hz, 0.00163);
@@ -503,10 +503,10 @@ fn build_waveshare_rp2040_zero() -> CpuMesh {
     let gold = [0.90, 0.74, 0.24, 1.0];
     let blue_pcb = [0.06, 0.28, 0.65, 1.0];
 
-    // Waveshare blue PCB (~17.8mm x 23.5mm), centered slightly around z=0
+    // Waveshare blue PCB sized so pins at +-7.62mm and z=+10.16mm sit right at the outer edge
     m.append_box(
-        Vec3::new(0.0, 0.0008, 0.0025),
-        Vec3::new(0.0089, 0.0008, 0.0140),
+        Vec3::new(0.0, 0.0008, 0.0),
+        Vec3::new(0.0082, 0.0008, 0.0115),
         blue_pcb,
         0.08,
         0.58,
@@ -573,12 +573,6 @@ fn build_waveshare_rp2040_zero() -> CpuMesh {
         0.0,
     );
 
-    // Passive SMD components (0603 decoupling capacitors and resistors)
-    append_smd_0603(&mut m, Vec3::new(-0.0035, pcb_top + 0.00028, -0.0055), true, true);
-    append_smd_0603(&mut m, Vec3::new( 0.0035, pcb_top + 0.00028, -0.0055), true, false);
-    append_smd_0603(&mut m, Vec3::new(-0.0028, pcb_top + 0.00028, 0.0120), false, true);
-    append_smd_0603(&mut m, Vec3::new( 0.0028, pcb_top + 0.00028, 0.0120), false, true);
-
     // Left header pins (9 pins from z = -0.01016 to z = 0.01016)
     let header_x = 0.00762;
     for i in 0..9 {
@@ -588,28 +582,38 @@ fn build_waveshare_rp2040_zero() -> CpuMesh {
         m.append_box(Vec3::new(-header_x, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
     }
 
-    // Right header pins (11 pins from z = -0.01016 to z = 0.01524)
-    for i in 0..11 {
+    // Right header pins (9 pins: GP0..GP8 from z = -0.01016 to z = 0.01016)
+    for i in 0..9 {
         let z = -0.01016 + (i as f32) * 0.00254;
         append_cylinder_y(&mut m, Vec3::new(header_x, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
         m.append_box(Vec3::new(header_x, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
         m.append_box(Vec3::new(header_x, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
     }
 
-    // Bottom edge pins (GP13, GP12, GP11 at z = 0.01524)
-    for &bx in &[-0.00381, 0.0, 0.00381] {
-        let z = 0.01524;
+    // Bottom edge pins (GP13, GP12, GP11, GP10, GP9 at z = 0.01016)
+    for &bx in &[-0.00508, -0.00254, 0.0, 0.00254, 0.00508] {
+        let z = 0.01016;
         append_cylinder_y(&mut m, Vec3::new(bx, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
         m.append_box(Vec3::new(bx, pcb_top + 0.00125, z), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
         m.append_box(Vec3::new(bx, 0.0022, z), Vec3::new(0.00032, 0.0044, 0.00032), gold, 0.94, 0.18, 0.0);
     }
 
+    // RP2040 QFN-56 chip on the underside (y = -0.00045)
+    m.append_box(
+        Vec3::new(0.0, -0.00045, 0.0015),
+        Vec3::new(0.0035, 0.00045, 0.0035),
+        [0.08, 0.08, 0.09, 1.0],
+        0.1,
+        0.5,
+        0.0,
+    );
+
     // Underside / bottom SMD pads (GND, GP25..GP17 as shown in user pinout)
     for idx in 0..10 {
-        let pz = -0.0080 + (idx as f32) * 0.0022;
+        let pz = -0.0065 + (idx as f32) * 0.0014;
         m.append_box(
             Vec3::new(0.0035, -0.00005, pz),
-            Vec3::new(0.0008, 0.00005, 0.0005),
+            Vec3::new(0.0008, 0.00005, 0.00045),
             gold,
             0.92,
             0.20,

@@ -517,8 +517,13 @@ impl ViewportRenderer {
         if let Some(ps) = p.sim.pin_states.get(&builtin_pin)
             && ps.level > 0.05
         {
+            let led_pos = if p.project.scene.board_id == "waveshare-rp2040-zero" {
+                Vec3::new(0.0, 0.0026, 0.0085)
+            } else {
+                Vec3::new(0.0052, 0.0022, 0.018)
+            };
             scene.append_box(
-                Vec3::new(0.0052, 0.0022, 0.018),
+                led_pos,
                 Vec3::new(0.0008, 0.0004, 0.0005),
                 [0.20, 0.65, 1.0, 1.0],
                 0.0,

@@ -124,22 +124,22 @@ pub fn generate_board_pcb_texture(board_id: &str) -> TextureData {
             canvas.draw_text(680, 520, "RESET", 2, silk);
             canvas.draw_text(440, 560, "RGB", 2, silk_dim);
 
-            let left = ["5V", "GND", "3V3", "G29", "G28", "G27", "G26", "G15", "G14"];
+            let left = ["5V", "GND", "3V3", "29", "28", "27", "26", "15", "14"];
             for (i, lbl) in left.iter().enumerate() {
-                let y = 150 + (i as i32) * 76;
+                let y = 150 + (i as i32) * 86;
                 canvas.draw_text(130, y, lbl, 2, silk);
             }
-            let right = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"];
+            let right = ["0", "1", "2", "3", "4", "5", "6", "7", "8"];
             for (i, lbl) in right.iter().enumerate() {
-                let y = 150 + (i as i32) * 76;
-                canvas.draw_text(800, y, lbl, 2, silk);
+                let y = 150 + (i as i32) * 86;
+                canvas.draw_text(820, y, lbl, 2, silk);
             }
             // Bottom edge castellated pins
-            canvas.draw_text(250, 920, "G14", 2, silk);
-            canvas.draw_text(370, 920, "G13", 2, silk);
-            canvas.draw_text(490, 920, "G12", 2, silk);
-            canvas.draw_text(610, 920, "G11", 2, silk);
-            canvas.draw_text(730, 920, "G10", 2, silk);
+            canvas.draw_text(270, 920, "13", 2, silk);
+            canvas.draw_text(390, 920, "12", 2, silk);
+            canvas.draw_text(500, 920, "11", 2, silk);
+            canvas.draw_text(610, 920, "10", 2, silk);
+            canvas.draw_text(720, 920, "9", 2, silk);
         }
         _ => {
             // ESP32 DevKit V1 (30-Pin)
