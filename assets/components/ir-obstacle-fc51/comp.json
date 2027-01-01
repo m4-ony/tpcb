@@ -1,0 +1,76 @@
+{
+    "id":  "ir-obstacle-fc51",
+    "name":  "IR Obstacle FC-51",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "out",
+                     "name":  "OUT",
+                     "role":  "signal",
+                     "anchor":  "out"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  3.3,
+                "forward_current_ma":  20,
+                "color":  [
+                              0.12,
+                              0.34,
+                              0.74
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "gnd":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "out":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

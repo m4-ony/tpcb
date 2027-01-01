@@ -1,0 +1,94 @@
+{
+    "id":  "mq2-gas",
+    "name":  "MQ-2 Gas/Smoke",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "do",
+                     "name":  "DO",
+                     "role":  "signal",
+                     "anchor":  "do"
+                 },
+                 {
+                     "id":  "ao",
+                     "name":  "AO",
+                     "role":  "signal",
+                     "anchor":  "ao"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  5,
+                "forward_current_ma":  150,
+                "color":  [
+                              0.62,
+                              0.66,
+                              0.72
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "ao":  {
+                               "pos":  [
+                                           0.00508,
+                                           0.0046,
+                                           -0.0127
+                                       ],
+                               "normal":  [
+                                              0,
+                                              1,
+                                              0
+                                          ]
+                           },
+                    "do":  {
+                               "pos":  [
+                                           0.00254,
+                                           0.0046,
+                                           -0.0127
+                                       ],
+                               "normal":  [
+                                              0,
+                                              1,
+                                              0
+                                          ]
+                           },
+                    "gnd":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

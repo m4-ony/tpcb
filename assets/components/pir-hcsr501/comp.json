@@ -1,0 +1,76 @@
+{
+    "id":  "pir-hcsr501",
+    "name":  "PIR HC-SR501 Motion",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "out",
+                     "name":  "OUT",
+                     "role":  "signal",
+                     "anchor":  "out"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  5,
+                "forward_current_ma":  65,
+                "color":  [
+                              0.14,
+                              0.56,
+                              0.24
+                          ],
+                "glow_intensity":  0.3,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "gnd":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "out":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

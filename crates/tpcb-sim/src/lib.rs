@@ -55,6 +55,7 @@ enum Expr {
         rhs: Box<Expr>,
     },
     DigitalRead(Box<Expr>),
+    AnalogRead(Box<Expr>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -113,6 +114,7 @@ pub struct SimEngine {
     setup_done: bool,
     loop_pc: usize,
     sleep_remaining_ms: f64,
+    adc_max: i64,
 }
 
 impl Default for SimEngine {
@@ -130,6 +132,7 @@ impl Default for SimEngine {
             setup_done: false,
             loop_pc: 0,
             sleep_remaining_ms: 0.0,
+            adc_max: 4095,
         }
     }
 }
@@ -151,6 +154,10 @@ impl SimEngine {
         self.sleep_remaining_ms = 0.0;
 
         let board = registry.board(&project.scene.board_id);
+        self.adc_max = match project.scene.board_id.as_str() {
+            "arduino-uno" | "arduino-nano" => 1023,
+            _ => 4095,
+        };
         self.program = compile_source(&project.code.source, project.code.language, board);
         self.vars = self.program.globals.clone();
 
@@ -342,6 +349,16 @@ impl SimEngine {
                     .unwrap_or(0.0);
                 if level >= 0.5 { 1 } else { 0 }
             }
+            Expr::AnalogRead(pin_expr) => {
+                let pin_id = self.eval_expr(pin_expr) as u32;
+                let level = self
+                    .pin_states
+                    .get(&pin_id)
+                    .map(|p| p.level)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0);
+                (level * self.adc_max as f32).round() as i64
+            }
             Expr::BinOp { op, lhs, rhs } => {
                 let l = self.eval_expr(lhs);
                 let r = self.eval_expr(rhs);
@@ -437,6 +454,30 @@ impl SimEngine {
                 }
             }
         }
+
+        // Propagate potentiometer wiper analog voltages to connected MCU input pins
+        let adj = build_netlist_adjacency(project, registry);
+        for comp in &project.scene.components {
+            if comp.comp_id != "potentiometer-10k" {
+                continue;
+            }
+            let Some(wiper_lvl) =
+                compute_pot_wiper_level(comp, board, &adj, &self.pin_states)
+            else {
+                continue;
+            };
+            let wiper_ep = WireEndpoint::ComponentPin {
+                instance_id: comp.instance_id,
+                pin_id: "wiper".to_string(),
+            };
+            for pid in connected_board_pins(&wiper_ep, project, registry) {
+                if let Some(ps) = self.pin_states.get_mut(&pid)
+                    && ps.mode != PinMode::Output
+                {
+                    ps.level = wiper_lvl;
+                }
+            }
+        }
     }
 
     pub fn solve_circuit(&mut self, project: &Project, registry: &AssetRegistry) {
@@ -448,58 +489,21 @@ impl SimEngine {
         };
 
         // Build endpoint potentials through wires + solder traces + passive resistors + closed buttons
-        let mut adj: HashMap<WireEndpoint, Vec<WireEndpoint>> = HashMap::new();
-        for w in &project.scene.wires {
-            adj.entry(w.from.clone()).or_default().push(w.to.clone());
-            adj.entry(w.to.clone()).or_default().push(w.from.clone());
-        }
-        for t in &project.scene.traces {
-            let a = WireEndpoint::PerfboardHole {
-                hx: t.from_hx,
-                hz: t.from_hz,
-            };
-            let b = WireEndpoint::PerfboardHole {
-                hx: t.to_hx,
-                hz: t.to_hz,
-            };
-            adj.entry(a.clone()).or_default().push(b.clone());
-            adj.entry(b).or_default().push(a);
-        }
-        // Bridge across resistors, pressed buttons, and interactive perfboard holes where leads sit
-        for comp in &project.scene.components {
-            if let Some(def) = registry.component(&comp.comp_id) {
-                // Electrically connect each through-hole component lead to its underlying 2.54mm perfboard hole
-                for pin in &def.pins {
-                    if let Some(anchor) = def.pin_anchor(pin)
-                        && anchor.pos[1] < 0.0015
-                    {
-                        let wp = comp.world_pin_pos(anchor.position());
-                        let hx = (wp.x / 0.00254).round() as i32;
-                        let hz = (wp.z / 0.00254).round() as i32;
-                        let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
-                        let pin_ep = WireEndpoint::ComponentPin {
-                            instance_id: comp.instance_id,
-                            pin_id: pin.id.clone(),
-                        };
-                        adj.entry(pin_ep.clone()).or_default().push(hole_ep.clone());
-                        adj.entry(hole_ep).or_default().push(pin_ep);
-                    }
-                }
+        let adj = build_netlist_adjacency(project, registry);
 
-                let bridge = def.sim.kind == SimType::Resistor
-                    || (def.sim.kind == SimType::Button && comp.pressed);
-                if bridge && def.pins.len() >= 2 {
-                    let p0 = WireEndpoint::ComponentPin {
+        // Precompute analog wiper voltages for all potentiometers
+        let mut wiper_levels: HashMap<WireEndpoint, f32> = HashMap::new();
+        for comp in &project.scene.components {
+            if comp.comp_id == "potentiometer-10k"
+                && let Some(wl) = compute_pot_wiper_level(comp, board, &adj, &self.pin_states)
+            {
+                wiper_levels.insert(
+                    WireEndpoint::ComponentPin {
                         instance_id: comp.instance_id,
-                        pin_id: def.pins[0].id.clone(),
-                    };
-                    let p1 = WireEndpoint::ComponentPin {
-                        instance_id: comp.instance_id,
-                        pin_id: def.pins[1].id.clone(),
-                    };
-                    adj.entry(p0.clone()).or_default().push(p1.clone());
-                    adj.entry(p1).or_default().push(p0);
-                }
+                        pin_id: "wiper".to_string(),
+                    },
+                    wl,
+                );
             }
         }
 
@@ -510,6 +514,9 @@ impl SimEngine {
             let mut driven: Option<f32> = None;
 
             while let Some(curr) = stack.pop() {
+                if let Some(&wl) = wiper_levels.get(&curr) {
+                    driven = Some(driven.map_or(wl, |prev: f32| prev.max(wl)));
+                }
                 if let WireEndpoint::BoardPin { pin_id } = &curr
                     && let Some(bp) = board.find_pin(*pin_id)
                 {
@@ -627,11 +634,147 @@ impl SimEngine {
                     state.glow_color = [0.25, 0.85, 0.45];
                     state.active_label = Some("PRESSED".to_string());
                 }
+                SimType::Sensor if comp.comp_id == "potentiometer-10k" => {
+                    let val = comp.value.clamp(0.0, 1.0);
+                    let wiper_ep = WireEndpoint::ComponentPin {
+                        instance_id: comp.instance_id,
+                        pin_id: "wiper".to_string(),
+                    };
+                    if let Some(&wl) = wiper_levels.get(&wiper_ep) {
+                        state.active_label = Some(format!(
+                            "{:.0}% ({:.2}V)",
+                            val * 100.0,
+                            wl * board.power.logic_v
+                        ));
+                    } else {
+                        state.active_label =
+                            Some(format!("{:.0}% ({:.1}kΩ)", val * 100.0, val * 10.0));
+                    }
+                }
                 _ => {}
             }
 
             self.component_states.insert(comp.instance_id, state);
         }
+    }
+}
+
+fn build_netlist_adjacency(
+    project: &Project,
+    registry: &AssetRegistry,
+) -> HashMap<WireEndpoint, Vec<WireEndpoint>> {
+    let mut adj: HashMap<WireEndpoint, Vec<WireEndpoint>> = HashMap::new();
+    for w in &project.scene.wires {
+        adj.entry(w.from.clone()).or_default().push(w.to.clone());
+        adj.entry(w.to.clone()).or_default().push(w.from.clone());
+    }
+    for t in &project.scene.traces {
+        let a = WireEndpoint::PerfboardHole {
+            hx: t.from_hx,
+            hz: t.from_hz,
+        };
+        let b = WireEndpoint::PerfboardHole {
+            hx: t.to_hx,
+            hz: t.to_hz,
+        };
+        adj.entry(a.clone()).or_default().push(b.clone());
+        adj.entry(b).or_default().push(a);
+    }
+    for comp in &project.scene.components {
+        if let Some(def) = registry.component(&comp.comp_id) {
+            for pin in &def.pins {
+                if let Some(anchor) = def.pin_anchor(pin)
+                    && anchor.pos[1] < 0.0015
+                {
+                    let wp = comp.world_pin_pos(anchor.position());
+                    let hx = (wp.x / 0.00254).round() as i32;
+                    let hz = (wp.z / 0.00254).round() as i32;
+                    let hole_ep = WireEndpoint::PerfboardHole { hx, hz };
+                    let pin_ep = WireEndpoint::ComponentPin {
+                        instance_id: comp.instance_id,
+                        pin_id: pin.id.clone(),
+                    };
+                    adj.entry(pin_ep.clone()).or_default().push(hole_ep.clone());
+                    adj.entry(hole_ep).or_default().push(pin_ep);
+                }
+            }
+
+            let bridge = def.sim.kind == SimType::Resistor
+                || (def.sim.kind == SimType::Button && comp.pressed);
+            if bridge && def.pins.len() >= 2 {
+                let p0 = WireEndpoint::ComponentPin {
+                    instance_id: comp.instance_id,
+                    pin_id: def.pins[0].id.clone(),
+                };
+                let p1 = WireEndpoint::ComponentPin {
+                    instance_id: comp.instance_id,
+                    pin_id: def.pins[1].id.clone(),
+                };
+                adj.entry(p0.clone()).or_default().push(p1.clone());
+                adj.entry(p1).or_default().push(p0);
+            }
+        }
+    }
+    adj
+}
+
+fn net_potential(
+    start: &WireEndpoint,
+    board: &BoardDef,
+    adj: &HashMap<WireEndpoint, Vec<WireEndpoint>>,
+    pin_states: &HashMap<u32, PinState>,
+) -> Option<f32> {
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![start.clone()];
+    visited.insert(start.clone());
+    let mut driven: Option<f32> = None;
+
+    while let Some(curr) = stack.pop() {
+        if let WireEndpoint::BoardPin { pin_id } = &curr
+            && let Some(bp) = board.find_pin(*pin_id)
+        {
+            let lvl = match bp.kind {
+                PinKind::Power => Some(1.0),
+                PinKind::Ground => Some(0.0),
+                _ => pin_states.get(pin_id).map(|ps| ps.level),
+            };
+            if let Some(l) = lvl {
+                driven = Some(driven.map_or(l, |prev: f32| prev.max(l)));
+            }
+        }
+        if let Some(neighbors) = adj.get(&curr) {
+            for n in neighbors {
+                if visited.insert(n.clone()) {
+                    stack.push(n.clone());
+                }
+            }
+        }
+    }
+    driven
+}
+
+fn compute_pot_wiper_level(
+    comp: &tpcb_core::PlacedComponent,
+    board: &BoardDef,
+    adj: &HashMap<WireEndpoint, Vec<WireEndpoint>>,
+    pin_states: &HashMap<u32, PinState>,
+) -> Option<f32> {
+    let vcc_ep = WireEndpoint::ComponentPin {
+        instance_id: comp.instance_id,
+        pin_id: "vcc".to_string(),
+    };
+    let gnd_ep = WireEndpoint::ComponentPin {
+        instance_id: comp.instance_id,
+        pin_id: "gnd".to_string(),
+    };
+    let v_a = net_potential(&vcc_ep, board, adj, pin_states);
+    let v_b = net_potential(&gnd_ep, board, adj, pin_states);
+    let val = comp.value.clamp(0.0, 1.0);
+    match (v_a, v_b) {
+        (Some(a), Some(b)) => Some((a * val + b * (1.0 - val)).clamp(0.0, 1.0)),
+        (Some(a), None) => Some((a * val).clamp(0.0, 1.0)),
+        (None, Some(b)) => Some((b * (1.0 - val)).clamp(0.0, 1.0)),
+        (None, None) => None,
     }
 }
 
@@ -990,11 +1133,19 @@ fn parse_c_expr(node: Node<'_>, bytes: &[u8]) -> Expr {
             .unwrap_or(Expr::Int(0)),
         "call_expression" => {
             if let Some(f) = node.child_by_field_name("function")
-                && f.utf8_text(bytes).ok() == Some("digitalRead")
+                && let Ok(fname) = f.utf8_text(bytes)
                 && let Some(args) = node.child_by_field_name("arguments")
                 && let Some(first) = args.named_child(0)
             {
-                return Expr::DigitalRead(Box::new(parse_c_expr(first, bytes)));
+                match fname.trim() {
+                    "digitalRead" => {
+                        return Expr::DigitalRead(Box::new(parse_c_expr(first, bytes)));
+                    }
+                    "analogRead" => {
+                        return Expr::AnalogRead(Box::new(parse_c_expr(first, bytes)));
+                    }
+                    _ => {}
+                }
             }
             Expr::Int(0)
         }
@@ -1574,5 +1725,80 @@ while True:
         sim.start(&proj, &registry);
         sim.update(0.1, &proj, &registry);
         assert!(sim.component_states[&led_id].brightness > 0.8, "MicroPython LED ON");
+    }
+
+    #[test]
+    fn test_potentiometer_divider_dims_led_and_analog_read() {
+        let temp_dir = std::env::temp_dir().join("tpcb_sim_test_assets_pot");
+        let registry = AssetRegistry::load_or_init(PathBuf::from(&temp_dir)).unwrap();
+        let mut proj = Project::default();
+        proj.scene.board_id = "esp32-devkit-v1".to_string();
+        let pot_id = proj.scene.add_component("potentiometer-10k", "Pot", [0.02, 0.0, 0.0]);
+        let led_id = proj.scene.add_component("led-red", "LED", [0.04, 0.0, 0.0]);
+        // Wire 3V3 (100) -> pot.vcc, GND (102) -> pot.gnd, pot.wiper -> GPIO34 (34) & led.anode, led.cathode -> GND
+        proj.scene.add_wire(
+            WireEndpoint::BoardPin { pin_id: 100 },
+            WireEndpoint::ComponentPin { instance_id: pot_id, pin_id: "vcc".to_string() },
+            [1.0, 0.2, 0.2],
+        );
+        proj.scene.add_wire(
+            WireEndpoint::BoardPin { pin_id: 102 },
+            WireEndpoint::ComponentPin { instance_id: pot_id, pin_id: "gnd".to_string() },
+            [0.2, 0.2, 0.2],
+        );
+        proj.scene.add_wire(
+            WireEndpoint::ComponentPin { instance_id: pot_id, pin_id: "wiper".to_string() },
+            WireEndpoint::BoardPin { pin_id: 34 },
+            [0.2, 0.8, 0.4],
+        );
+        proj.scene.add_wire(
+            WireEndpoint::ComponentPin { instance_id: pot_id, pin_id: "wiper".to_string() },
+            WireEndpoint::ComponentPin { instance_id: led_id, pin_id: "anode".to_string() },
+            [0.9, 0.7, 0.2],
+        );
+        proj.scene.add_wire(
+            WireEndpoint::ComponentPin { instance_id: led_id, pin_id: "cathode".to_string() },
+            WireEndpoint::BoardPin { pin_id: 102 },
+            [0.2, 0.2, 0.2],
+        );
+        proj.code.language = CodeLanguage::ArduinoCpp;
+        proj.code.source = r#"
+const int POT_PIN = 34;
+int reading = 0;
+void setup() {
+    pinMode(POT_PIN, INPUT);
+}
+void loop() {
+    reading = analogRead(POT_PIN);
+    delay(50);
+}
+"#
+        .to_string();
+
+        proj.scene.components[0].value = 0.25;
+        let mut sim = SimEngine::new();
+        sim.reset(&proj, &registry);
+        sim.start(&proj, &registry);
+        sim.update(0.1, &proj, &registry);
+        assert!(
+            (sim.pin_states[&34].level - 0.25).abs() < 0.02,
+            "GPIO34 should receive 25% voltage divider level"
+        );
+        assert!(
+            (sim.component_states[&led_id].brightness - 0.25).abs() < 0.05,
+            "LED should dim to ~25%"
+        );
+        assert!(
+            (sim.vars["reading"] - 1024).abs() <= 5,
+            "analogRead should return ~1024 on 12-bit ESP32 ADC, got {}",
+            sim.vars["reading"]
+        );
+
+        proj.scene.components[0].value = 0.90;
+        sim.update(0.1, &proj, &registry);
+        assert!(
+            (sim.component_states[&led_id].brightness - 0.90).abs() < 0.05,
+            "LED should brighten to ~90%"
+        );
     }
 }

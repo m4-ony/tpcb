@@ -1,0 +1,94 @@
+{
+    "id":  "ds3231-rtc",
+    "name":  "DS3231 RTC Module",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "sda",
+                     "name":  "SDA",
+                     "role":  "sda",
+                     "anchor":  "sda"
+                 },
+                 {
+                     "id":  "scl",
+                     "name":  "SCL",
+                     "role":  "scl",
+                     "anchor":  "scl"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  3.3,
+                "forward_current_ma":  1.5,
+                "color":  [
+                              0.1,
+                              0.26,
+                              0.64
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "gnd":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "scl":  {
+                                "pos":  [
+                                            0.00508,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "sda":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.0127
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

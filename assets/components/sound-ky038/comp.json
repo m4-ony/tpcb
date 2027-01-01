@@ -1,0 +1,94 @@
+{
+    "id":  "sound-ky038",
+    "name":  "KY-038 Sound Mic",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "ao",
+                     "name":  "AO",
+                     "role":  "signal",
+                     "anchor":  "ao"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "do",
+                     "name":  "DO",
+                     "role":  "signal",
+                     "anchor":  "do"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  5,
+                "forward_current_ma":  5,
+                "color":  [
+                              0.78,
+                              0.16,
+                              0.18
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "ao":  {
+                               "pos":  [
+                                           -0.00254,
+                                           0.0046,
+                                           -0.01016
+                                       ],
+                               "normal":  [
+                                              0,
+                                              1,
+                                              0
+                                          ]
+                           },
+                    "do":  {
+                               "pos":  [
+                                           0.00508,
+                                           0.0046,
+                                           -0.01016
+                                       ],
+                               "normal":  [
+                                              0,
+                                              1,
+                                              0
+                                          ]
+                           },
+                    "gnd":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.01016
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

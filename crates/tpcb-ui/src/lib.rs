@@ -122,6 +122,7 @@ pub struct WorkspaceUi {
     pub pending_wire_start: Option<WireEndpoint>,
     pub pending_trace_start: Option<(i32, i32, bool)>,
     pub grab_mode_component: Option<u64>,
+    pub turning_pot_id: Option<u64>,
     pub hovered_target: Option<PickTarget>,
     pub hovered_target_bottom: Option<PickTarget>,
     pub dragging_comp_asset: Option<String>,
@@ -153,6 +154,7 @@ impl Default for WorkspaceUi {
             pending_wire_start: None,
             pending_trace_start: None,
             grab_mode_component: None,
+            turning_pot_id: None,
             hovered_target: None,
             hovered_target_bottom: None,
             dragging_comp_asset: None,
@@ -1002,6 +1004,37 @@ impl TpcbTabViewer<'_> {
                                 if ui.button(lbl).clicked() {
                                     inst.pressed = !inst.pressed;
                                 }
+                            } else if inst.comp_id == "potentiometer-10k" {
+                                ui.add_space(4.0);
+                                let mut pct = inst.value.clamp(0.0, 1.0) * 100.0;
+                                let changed = ui
+                                    .add(
+                                        egui::Slider::new(&mut pct, 0.0..=100.0)
+                                            .text("Dial")
+                                            .suffix("%")
+                                            .fixed_decimals(0),
+                                    )
+                                    .changed();
+                                if changed {
+                                    inst.value = (pct / 100.0).clamp(0.0, 1.0);
+                                }
+                                let logic_v = self
+                                    .registry
+                                    .board(&self.project.scene.board_id)
+                                    .map(|b| b.power.logic_v)
+                                    .unwrap_or(3.3);
+                                let ohm = inst.value.clamp(0.0, 1.0) * 10.0;
+                                ui.horizontal(|ui| {
+                                    for (lbl, v) in [("0%", 0.0_f32), ("25%", 0.25), ("50%", 0.5), ("75%", 0.75), ("100%", 1.0)] {
+                                        if ui.small_button(lbl).clicked() {
+                                            inst.value = v;
+                                        }
+                                    }
+                                });
+                                ui.monospace(format!(
+                                    "Wiper: {ohm:.2} kOhm | Est: {:.2} V (of {logic_v:.1}V)",
+                                    inst.value.clamp(0.0, 1.0) * logic_v
+                                ));
                             }
                         }
 
@@ -1375,7 +1408,33 @@ fn show_3d_viewport_panel(
     if response.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll.abs() > 0.1 {
-            cam.zoom(scroll);
+            let mut turned_pot: Option<(String, f32)> = None;
+            if ws.tool_mode == ToolMode::Use {
+                let prev_hover = if is_bottom_win {
+                    &ws.hovered_target_bottom
+                } else {
+                    &ws.hovered_target
+                };
+                if let Some(
+                    PickTarget::ComponentBody { instance_id, .. }
+                    | PickTarget::ComponentPin { instance_id, .. },
+                ) = prev_hover
+                    && let Some(inst) = project
+                        .scene
+                        .components
+                        .iter_mut()
+                        .find(|c| c.instance_id == *instance_id && c.comp_id == "potentiometer-10k")
+                {
+                    inst.value = (inst.value + scroll * 0.0025).clamp(0.0, 1.0);
+                    turned_pot = Some((inst.label.clone(), inst.value));
+                }
+            }
+            if let Some((label, val)) = turned_pot {
+                sim.solve_circuit(project, registry);
+                ws.status_message = format!("POT {label}: {:.0}% ({:.2} kOhm)", val * 100.0, val * 10.0);
+            } else {
+                cam.zoom(scroll);
+            }
         }
     }
     let shift_held = ui.input(|i| i.modifiers.shift);
@@ -1461,6 +1520,45 @@ fn show_3d_viewport_panel(
     let hovered_snapshot = hovered_slot.clone();
 
     if response.drag_started_by(PointerButton::Primary)
+        && ws.tool_mode == ToolMode::Use
+        && let Some(
+            PickTarget::ComponentBody { instance_id, .. }
+            | PickTarget::ComponentPin { instance_id, .. },
+        ) = &hovered_snapshot
+        && project
+            .scene
+            .components
+            .iter()
+            .any(|c| c.instance_id == *instance_id && c.comp_id == "potentiometer-10k")
+    {
+        undo_stack.push(project.scene.clone());
+        ws.turning_pot_id = Some(*instance_id);
+        ws.selected_component = Some(*instance_id);
+    }
+    if response.dragged_by(PointerButton::Primary)
+        && ws.tool_mode == ToolMode::Use
+        && let Some(pot_id) = ws.turning_pot_id
+    {
+        let delta = response.drag_delta();
+        let dv = delta.x * 0.005 - delta.y * 0.003;
+        if dv.abs() > 0.0001
+            && let Some(inst) = project
+                .scene
+                .components
+                .iter_mut()
+                .find(|c| c.instance_id == pot_id)
+        {
+            inst.value = (inst.value + dv).clamp(0.0, 1.0);
+            let label = inst.label.clone();
+            let val = inst.value;
+            sim.solve_circuit(project, registry);
+            ws.status_message = format!("POT {label}: {:.0}% ({:.2} kOhm)", val * 100.0, val * 10.0);
+        }
+    } else if ws.turning_pot_id.is_some() && !response.dragged_by(PointerButton::Primary) {
+        ws.turning_pot_id = None;
+    }
+
+    if response.drag_started_by(PointerButton::Primary)
         && ws.tool_mode == ToolMode::Select
         && let Some(PickTarget::ComponentBody { instance_id, .. }) = &hovered_snapshot
     {
@@ -1537,6 +1635,7 @@ fn show_3d_viewport_panel(
                 ) = hovered_snapshot.clone()
                 {
                     let mut toggled: Option<(String, bool)> = None;
+                    let mut pot_hint: Option<(String, f32)> = None;
                     let mut readonly_label: Option<String> = None;
                     if let Some(inst) = project
                         .scene
@@ -1548,6 +1647,9 @@ fn show_3d_viewport_panel(
                         if def.sim.kind == SimType::Button {
                             inst.pressed = !inst.pressed;
                             toggled = Some((inst.label.clone(), inst.pressed));
+                        } else if inst.comp_id == "potentiometer-10k" {
+                            ws.selected_component = Some(instance_id);
+                            pot_hint = Some((inst.label.clone(), inst.value));
                         } else {
                             readonly_label = Some(inst.label.clone());
                         }
@@ -1557,6 +1659,11 @@ fn show_3d_viewport_panel(
                         ws.status_message = format!(
                             "{label} -> {}",
                             if pressed { "PRESSED" } else { "RELEASED" }
+                        );
+                    } else if let Some((label, val)) = pot_hint {
+                        ws.status_message = format!(
+                            "POT {label}: {:.0}% (drag or scroll to turn)",
+                            val * 100.0
                         );
                     } else if let Some(label) = readonly_label {
                         ws.status_message = format!("USE: {label} (read-only)");
@@ -1733,6 +1840,49 @@ fn show_3d_viewport_panel(
 
     if !is_bottom_win {
         for inst in &project.scene.components {
+            if let Some(def) = registry.component(&inst.comp_id) {
+                for cpin in &def.pins {
+                    if let Some(anchor) = def.pin_anchor(cpin) {
+                        let wp = inst.world_pin_pos(anchor.position());
+                        if let Some((uv, _)) = cam_snapshot.project_to_uv(wp + Vec3::Y * 0.0012, aspect) {
+                            let sp = Pos2::new(
+                                rect.min.x + uv.x * rect.width(),
+                                rect.min.y + uv.y * rect.height(),
+                            );
+                            painter.text(
+                                sp,
+                                Align2::CENTER_BOTTOM,
+                                &cpin.name,
+                                FontId::monospace(8.8),
+                                Color32::from_rgb(225, 232, 240),
+                            );
+                        }
+                    }
+                }
+            }
+            let has_badge = sim
+                .component_states
+                .get(&inst.instance_id)
+                .and_then(|s| s.active_label.as_ref())
+                .is_some();
+            if ws.show_pin_labels
+                && !has_badge
+                && let Some((uv, dist)) = cam_snapshot
+                    .project_to_uv(Vec3::from_array(inst.position) + Vec3::Y * 0.019, aspect)
+                && dist < 0.22
+            {
+                let sp = Pos2::new(
+                    rect.min.x + uv.x * rect.width(),
+                    rect.min.y + uv.y * rect.height(),
+                );
+                painter.text(
+                    sp,
+                    Align2::CENTER_BOTTOM,
+                    &inst.label,
+                    FontId::monospace(9.2),
+                    Color32::from_rgba_unmultiplied(245, 212, 128, 230),
+                );
+            }
             if let Some(st) = sim.component_states.get(&inst.instance_id)
                 && let Some(badge) = &st.active_label
                 && let Some((uv, _)) = cam_snapshot

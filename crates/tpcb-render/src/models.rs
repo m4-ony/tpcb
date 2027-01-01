@@ -63,6 +63,7 @@ pub fn build_component_mesh(comp_id: &str, pressed: bool) -> CpuMesh {
         "led-yellow" => build_led([0.95, 0.78, 0.12, 1.0]),
         "led-rgb" => build_rgb_led(),
         "button" => build_button(pressed),
+        "joystick-ky023" => build_joystick(pressed),
         "resistor-220" => build_resistor(),
         "oled-ssd1306" => build_oled(),
         "servo-sg90" => build_servo(),
@@ -71,6 +72,22 @@ pub fn build_component_mesh(comp_id: &str, pressed: bool) -> CpuMesh {
         "dht22" => build_dht22(),
         "hcsr04" => build_hcsr04(),
         "relay-5v" => build_relay(),
+        "bme280" => build_bme_bmp_module([0.36, 0.14, 0.56, 1.0], true),
+        "bmp280" => build_bme_bmp_module([0.18, 0.18, 0.62, 1.0], false),
+        "ds18b20" => build_to92_sensor([0.10, 0.10, 0.12, 1.0]),
+        "pir-hcsr501" => build_pir_hcsr501(),
+        "mpu6050" => build_mpu6050(),
+        "ldr-photoresistor" => build_ldr_module(),
+        "bh1750" => build_bh1750(),
+        "vl53l0x" => build_vl53l0x(),
+        "mq2-gas" => build_mq_gas_module([0.74, 0.76, 0.80, 1.0], 0.0078),
+        "mq135-air" => build_mq_gas_module([0.52, 0.58, 0.66, 1.0], 0.0085),
+        "sound-ky038" => build_sound_ky038(),
+        "ir-obstacle-fc51" => build_ir_obstacle(),
+        "soil-moisture" => build_soil_moisture(),
+        "rain-drop" => build_rain_drop(),
+        "hall-a3144" => build_to92_sensor([0.16, 0.17, 0.20, 1.0]),
+        "ds3231-rtc" => build_ds3231_rtc(),
         _ => build_led([0.9, 0.2, 0.2, 1.0]),
     }
 }
@@ -730,15 +747,25 @@ fn build_potentiometer() -> CpuMesh {
     let mut m = CpuMesh::default();
     let metal = [0.82, 0.84, 0.88, 1.0];
     m.append_box(Vec3::new(0.0, 0.0046, 0.0), Vec3::new(0.0048, 0.0046, 0.0048), [0.12, 0.36, 0.78, 1.0], 0.08, 0.45, 0.0);
-    // Hex nut + threaded metal bushing
+    // Hex nut + threaded metal bushing (rotatable knob is drawn separately using `inst.value`)
     append_cylinder_y(&mut m, Vec3::new(0.0, 0.0097, 0.0), 0.0042, 0.0010, 6, metal, 0.90, 0.24);
     append_cylinder_y(&mut m, Vec3::new(0.0, 0.0114, 0.0), 0.0032, 0.0028, 24, metal, 0.88, 0.22);
-    // Knurled rotary knob with 18 3D grip splines around circumference + white indicator
-    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0168, 0.0), 0.0027, 0.0080, 24, [0.12, 0.12, 0.14, 1.0], 0.1, 0.48);
+    for x in [-0.00254, 0.0, 0.00254] {
+        m.append_box(Vec3::new(x, -0.0002, 0.00508), Vec3::new(0.00032, 0.0025, 0.00032), metal, 0.92, 0.2, 0.0);
+    }
+    m
+}
+
+/// Rotatable knurled rotary knob for `potentiometer-10k` pivoted at `(0, 0, 0)`.
+/// Indicator bar starts along `-Z` so rotating by `(0.5 - value) * 270°` sweeps clockwise
+/// from 7:30 (`0%`) through 12:00 (`50%`) to 4:30 (`100%`).
+pub fn build_potentiometer_knob() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0040, 0.0), 0.0027, 0.0080, 24, [0.12, 0.12, 0.14, 1.0], 0.1, 0.48);
     for k in 0..18 {
         let a = (k as f32 / 18.0) * TAU;
         m.append_box(
-            Vec3::new(a.cos() * 0.00272, 0.0168, a.sin() * 0.00272),
+            Vec3::new(a.cos() * 0.00272, 0.0040, a.sin() * 0.00272),
             Vec3::new(0.00018, 0.0038, 0.00018),
             [0.20, 0.21, 0.24, 1.0],
             0.15,
@@ -746,10 +773,8 @@ fn build_potentiometer() -> CpuMesh {
             0.0,
         );
     }
-    m.append_box(Vec3::new(0.0, 0.0209, 0.0014), Vec3::new(0.00038, 0.00018, 0.0011), [0.95, 0.95, 0.95, 1.0], 0.0, 0.5, 0.0);
-    for x in [-0.00254, 0.0, 0.00254] {
-        m.append_box(Vec3::new(x, -0.0002, 0.00508), Vec3::new(0.00032, 0.0025, 0.00032), metal, 0.92, 0.2, 0.0);
-    }
+    // High-contrast white pointer bar on top of the knob (extends along -Z from center)
+    m.append_box(Vec3::new(0.0, 0.0081, -0.0014), Vec3::new(0.00038, 0.00018, 0.0011), [0.98, 0.98, 0.98, 1.0], 0.0, 0.45, 0.15);
     m
 }
 
@@ -818,5 +843,250 @@ fn build_relay() -> CpuMesh {
     for x in [-0.00254, 0.0, 0.00254] {
         m.append_box(Vec3::new(x, pcb_top + 0.0016, 0.0127), Vec3::new(0.00035, 0.0022, 0.00035), gold, 0.92, 0.2, 0.0);
     }
+    m
+}
+
+fn build_joystick(_pressed: bool) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    let metal = [0.78, 0.80, 0.84, 1.0];
+
+    // Black KY-023 PCB (26mm x 34mm)
+    m.append_box(
+        Vec3::new(0.0, 0.0008, 0.0),
+        Vec3::new(0.0130, 0.0008, 0.0170),
+        [0.08, 0.09, 0.11, 1.0],
+        0.08,
+        0.62,
+        0.0,
+    );
+    for &(mx, mz) in &[(-0.0105, -0.0145), (0.0105, -0.0145), (-0.0105, 0.0145), (0.0105, 0.0145)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0014, 0.0009);
+    }
+
+    // 2-axis potentiometer gimbal base (centered slightly toward +Z)
+    let gz = 0.0020;
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0040, gz), Vec3::new(0.0078, 0.0040, 0.0078), metal, 0.85, 0.28, 0.0);
+    // Side potentiometers (X and Y)
+    m.append_box(Vec3::new(0.0086, pcb_top + 0.0032, gz), Vec3::new(0.0010, 0.0032, 0.0050), [0.12, 0.42, 0.22, 1.0], 0.1, 0.5, 0.0);
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0032, gz + 0.0086), Vec3::new(0.0050, 0.0032, 0.0010), [0.12, 0.42, 0.22, 1.0], 0.1, 0.5, 0.0);
+
+    // 5-pin male header at z = -0.01270 (GND, +5V, VRx, VRy, SW)
+    for i in 0..5 {
+        let px = -0.00508 + (i as f32) * 0.00254;
+        let pz = -0.01270;
+        append_cylinder_y(&mut m, Vec3::new(px, pcb_top + 0.00004, pz), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+        m.append_box(Vec3::new(px, pcb_top + 0.00125, pz), Vec3::new(0.00118, 0.00125, 0.00118), [0.06, 0.06, 0.07, 1.0], 0.05, 0.78, 0.0);
+        m.append_box(Vec3::new(px, 0.0002, pz), Vec3::new(0.00032, 0.0024, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+
+    m
+}
+
+pub fn build_joystick_stick(pressed: bool) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let black = [0.10, 0.11, 0.13, 1.0];
+    let press_y = if pressed { -0.0012 } else { 0.0 };
+    // Pivot is at (0, 0, 0) = gimbal center
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0040 + press_y, 0.0), 0.0018, 0.0050, 16, black, 0.05, 0.55);
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0080 + press_y, 0.0), 0.0085, 0.0032, 24, black, 0.05, 0.45);
+    append_hemisphere_y(&mut m, Vec3::new(0.0, 0.0096 + press_y, 0.0), 0.0085, 10, 24, [0.14, 0.15, 0.17, 1.0], 0.05, 0.42);
+    m
+}
+
+fn append_pin_header_row(m: &mut CpuMesh, xs: &[f32], z: f32, pcb_top: f32) {
+    let gold = [0.90, 0.74, 0.24, 1.0];
+    let black = [0.06, 0.06, 0.07, 1.0];
+    for &px in xs {
+        append_cylinder_y(m, Vec3::new(px, pcb_top + 0.00004, z), 0.00095, 0.00008, 12, gold, 0.92, 0.20);
+        m.append_box(Vec3::new(px, pcb_top + 0.00120, z), Vec3::new(0.00112, 0.00120, 0.00112), black, 0.05, 0.78, 0.0);
+        m.append_box(Vec3::new(px, pcb_top + 0.00280, z), Vec3::new(0.00032, 0.00200, 0.00032), gold, 0.94, 0.18, 0.0);
+    }
+}
+
+fn append_blue_trimmer(m: &mut CpuMesh, pos: Vec3) {
+    m.append_box(pos + Vec3::Y * 0.0024, Vec3::new(0.0034, 0.0024, 0.0034), [0.12, 0.42, 0.86, 1.0], 0.05, 0.45, 0.0);
+    append_cylinder_y(m, pos + Vec3::Y * 0.0049, 0.0016, 0.0004, 14, [0.88, 0.90, 0.92, 1.0], 0.88, 0.24);
+    m.append_box(pos + Vec3::Y * 0.00515, Vec3::new(0.0012, 0.00008, 0.00024), [0.18, 0.20, 0.22, 1.0], 0.2, 0.6, 0.0);
+}
+
+fn build_bme_bmp_module(pcb_color: [f32; 4], is_bme: bool) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0072, 0.0008, 0.0068), pcb_color, 0.08, 0.56, 0.0);
+    append_mounting_hole(&mut m, -0.0038, pcb_top, 0.0042, 0.0012, 0.00075);
+    // Metal lid LGA sensor package with pressure vent hole
+    let lid_size = if is_bme { Vec3::new(0.0015, 0.00055, 0.0015) } else { Vec3::new(0.0012, 0.00050, 0.0014) };
+    m.append_box(Vec3::new(0.0018, pcb_top + 0.00055, 0.0018), lid_size, [0.84, 0.86, 0.90, 1.0], 0.92, 0.22, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(0.0023, pcb_top + 0.00112, 0.0014), 0.00032, 0.00008, 12, [0.06, 0.06, 0.08, 1.0], 0.0, 0.9);
+    append_smd_0603(&mut m, Vec3::new(-0.0018, pcb_top + 0.00028, 0.0012), false, false);
+    append_smd_0603(&mut m, Vec3::new(-0.0018, pcb_top + 0.00028, 0.0030), false, true);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.00508, pcb_top);
+    m
+}
+
+fn build_to92_sensor(body_color: [f32; 4]) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let metal = [0.84, 0.86, 0.90, 1.0];
+    for x in [-0.00254, 0.0, 0.00254] {
+        append_cylinder_y(&mut m, Vec3::new(x, 0.0012, 0.0), 0.00028, 0.0052, 12, metal, 0.92, 0.18);
+    }
+    // Flat-front TO-92 / SIP-3 sensor body
+    append_cylinder_y(&mut m, Vec3::new(0.0, 0.0062, -0.0006), 0.0024, 0.0048, 20, body_color, 0.06, 0.48);
+    m.append_box(Vec3::new(0.0, 0.0062, 0.0008), Vec3::new(0.0024, 0.0024, 0.0010), body_color, 0.06, 0.48, 0.0);
+    m
+}
+
+fn build_pir_hcsr501() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0160, 0.0008, 0.0124), [0.10, 0.48, 0.22, 1.0], 0.08, 0.56, 0.0);
+    for &(mx, mz) in &[(-0.0138, 0.0), (0.0138, 0.0)] {
+        append_mounting_hole(&mut m, mx, pcb_top, mz, 0.0016, 0.0010);
+    }
+    // White Fresnel lens base + dome hemisphere
+    m.append_box(Vec3::new(0.0, pcb_top + 0.0014, 0.0008), Vec3::new(0.0115, 0.0014, 0.0115), [0.94, 0.94, 0.96, 1.0], 0.04, 0.36, 0.0);
+    append_hemisphere_y(&mut m, Vec3::new(0.0, pcb_top + 0.0028, 0.0008), 0.0108, 8, 16, [0.96, 0.96, 0.98, 1.0], 0.02, 0.32);
+    // Two orange sensitivity / time trimmer pots along side
+    m.append_box(Vec3::new(-0.0122, pcb_top + 0.0020, -0.0082), Vec3::new(0.0024, 0.0020, 0.0024), [0.92, 0.52, 0.14, 1.0], 0.06, 0.48, 0.0);
+    m.append_box(Vec3::new(0.0122, pcb_top + 0.0020, -0.0082), Vec3::new(0.0024, 0.0020, 0.0024), [0.92, 0.52, 0.14, 1.0], 0.06, 0.48, 0.0);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254], -0.01016, pcb_top);
+    m
+}
+
+fn build_mpu6050() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0105, 0.0008, 0.0088), [0.06, 0.26, 0.64, 1.0], 0.08, 0.54, 0.0);
+    append_mounting_hole(&mut m, -0.0080, pcb_top, 0.0062, 0.0014, 0.00085);
+    append_mounting_hole(&mut m, 0.0080, pcb_top, 0.0062, 0.0014, 0.00085);
+    // QFN-24 IMU chip at center
+    m.append_box(Vec3::new(0.0, pcb_top + 0.00048, 0.0012), Vec3::new(0.0022, 0.00048, 0.0022), [0.08, 0.09, 0.10, 1.0], 0.10, 0.44, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(-0.0014, pcb_top + 0.00099, -0.0002), 0.00028, 0.00005, 10, [0.88, 0.88, 0.90, 1.0], 0.0, 0.6);
+    // Green power LED indicator
+    m.append_box(Vec3::new(0.0060, pcb_top + 0.00032, 0.0005), Vec3::new(0.0007, 0.00032, 0.00045), [0.22, 0.90, 0.36, 1.0], 0.05, 0.25, 0.45);
+    append_smd_0603(&mut m, Vec3::new(-0.0052, pcb_top + 0.00028, 0.0012), true, true);
+    append_smd_0603(&mut m, Vec3::new(0.0040, pcb_top + 0.00028, 0.0032), false, false);
+    append_pin_header_row(&mut m, &[-0.00508, -0.00254, 0.0, 0.00254, 0.00508], -0.00762, pcb_top);
+    m
+}
+
+fn build_ldr_module() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0075, 0.0008, 0.0135), [0.08, 0.28, 0.66, 1.0], 0.08, 0.56, 0.0);
+    // LM393 comparator SOIC-8 + blue trimmer
+    m.append_box(Vec3::new(0.00127, pcb_top + 0.0008, -0.0028), Vec3::new(0.0024, 0.0008, 0.0020), [0.09, 0.09, 0.11, 1.0], 0.1, 0.45, 0.0);
+    append_blue_trimmer(&mut m, Vec3::new(0.00127, pcb_top, 0.0032));
+    // GL5528 photoresistor disk mounted on front edge
+    append_cylinder_z(&mut m, Vec3::new(0.00127, pcb_top + 0.0028, 0.0155), 0.0032, 0.0018, 20, [0.84, 0.64, 0.36, 1.0], 0.06, 0.42);
+    append_cylinder_z(&mut m, Vec3::new(0.00127, pcb_top + 0.0028, 0.0165), 0.0024, 0.0002, 20, [0.86, 0.26, 0.16, 1.0], 0.12, 0.30);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01016, pcb_top);
+    m
+}
+
+fn build_bh1750() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0092, 0.0008, 0.0072), [0.08, 0.36, 0.72, 1.0], 0.08, 0.56, 0.0);
+    append_mounting_hole(&mut m, -0.0058, pcb_top, 0.0046, 0.0013, 0.0008);
+    append_mounting_hole(&mut m, 0.0083, pcb_top, 0.0046, 0.0013, 0.0008);
+    // Clear ambient light optical sensor chip
+    m.append_box(Vec3::new(0.00127, pcb_top + 0.00055, 0.0016), Vec3::new(0.0016, 0.00055, 0.0011), [0.82, 0.90, 0.96, 1.0], 0.20, 0.15, 0.0);
+    append_smd_0603(&mut m, Vec3::new(-0.0028, pcb_top + 0.00028, 0.0014), false, false);
+    append_smd_0603(&mut m, Vec3::new(0.0052, pcb_top + 0.00028, 0.0014), false, true);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.00508, pcb_top);
+    m
+}
+
+fn build_vl53l0x() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0095, 0.0008, 0.0072), [0.46, 0.12, 0.52, 1.0], 0.08, 0.54, 0.0);
+    append_mounting_hole(&mut m, -0.0070, pcb_top, 0.0045, 0.0012, 0.00075);
+    append_mounting_hole(&mut m, 0.0070, pcb_top, 0.0045, 0.0012, 0.00075);
+    // Matte black optical ToF laser package with two recessed apertures
+    m.append_box(Vec3::new(0.0, pcb_top + 0.00075, 0.0016), Vec3::new(0.0024, 0.00075, 0.0014), [0.08, 0.08, 0.10, 1.0], 0.12, 0.35, 0.0);
+    append_cylinder_y(&mut m, Vec3::new(-0.0009, pcb_top + 0.00152, 0.0016), 0.00055, 0.00008, 14, [0.18, 0.06, 0.24, 1.0], 0.3, 0.12);
+    append_cylinder_y(&mut m, Vec3::new(0.0009, pcb_top + 0.00152, 0.0016), 0.00055, 0.00008, 14, [0.12, 0.06, 0.18, 1.0], 0.3, 0.12);
+    append_pin_header_row(&mut m, &[-0.00508, -0.00254, 0.0, 0.00254, 0.00508], -0.00508, pcb_top);
+    m
+}
+
+fn build_mq_gas_module(cap_color: [f32; 4], radius: f32) -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0105, 0.0008, 0.0160), [0.08, 0.24, 0.56, 1.0], 0.08, 0.56, 0.0);
+    // Tall stainless steel mesh gas sensing cylinder
+    append_cylinder_y(&mut m, Vec3::new(0.00127, pcb_top + 0.0018, 0.0050), radius + 0.0008, 0.0036, 24, [0.10, 0.10, 0.12, 1.0], 0.08, 0.65);
+    append_cylinder_y(&mut m, Vec3::new(0.00127, pcb_top + 0.0095, 0.0050), radius, 0.0120, 28, cap_color, 0.90, 0.30);
+    append_cylinder_y(&mut m, Vec3::new(0.00127, pcb_top + 0.0156, 0.0050), radius * 0.88, 0.0004, 24, [0.22, 0.24, 0.28, 1.0], 0.72, 0.45);
+    append_blue_trimmer(&mut m, Vec3::new(-0.0035, pcb_top, -0.0068));
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01270, pcb_top);
+    m
+}
+
+fn build_sound_ky038() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0078, 0.0008, 0.0145), [0.68, 0.12, 0.14, 1.0], 0.08, 0.56, 0.0);
+    append_blue_trimmer(&mut m, Vec3::new(0.00127, pcb_top, -0.0015));
+    // Electret condenser mic capsule facing +Z
+    append_cylinder_z(&mut m, Vec3::new(0.00127, pcb_top + 0.0050, 0.0110), 0.0046, 0.0068, 24, [0.84, 0.86, 0.90, 1.0], 0.92, 0.22);
+    append_cylinder_z(&mut m, Vec3::new(0.00127, pcb_top + 0.0050, 0.0145), 0.0038, 0.00025, 24, [0.09, 0.09, 0.10, 1.0], 0.05, 0.88);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01016, pcb_top);
+    m
+}
+
+fn build_ir_obstacle() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.0, 0.0008, 0.0), Vec3::new(0.0072, 0.0008, 0.0138), [0.08, 0.28, 0.66, 1.0], 0.08, 0.56, 0.0);
+    append_blue_trimmer(&mut m, Vec3::new(0.0, pcb_top, -0.0018));
+    // Dual forward IR LEDs (clear emitter + dark receiver)
+    append_cylinder_z(&mut m, Vec3::new(-0.0030, pcb_top + 0.0028, 0.0145), 0.0023, 0.0060, 18, [0.86, 0.90, 0.96, 1.0], 0.06, 0.18);
+    append_cylinder_z(&mut m, Vec3::new(0.0030, pcb_top + 0.0028, 0.0145), 0.0023, 0.0060, 18, [0.08, 0.08, 0.12, 1.0], 0.12, 0.20);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254], -0.01016, pcb_top);
+    m
+}
+
+fn build_soil_moisture() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let gold = [0.88, 0.72, 0.24, 1.0];
+    // Top comparator module body
+    m.append_box(Vec3::new(0.00127, 0.0008, -0.0080), Vec3::new(0.0082, 0.0008, 0.0078), [0.10, 0.42, 0.28, 1.0], 0.08, 0.56, 0.0);
+    append_blue_trimmer(&mut m, Vec3::new(0.00127, pcb_top, -0.0055));
+    // Dual resistive probe prongs extending toward +Z
+    m.append_box(Vec3::new(-0.0032, 0.0008, 0.0095), Vec3::new(0.0024, 0.0008, 0.0115), gold, 0.88, 0.24, 0.0);
+    m.append_box(Vec3::new(0.0057, 0.0008, 0.0095), Vec3::new(0.0024, 0.0008, 0.0115), gold, 0.88, 0.24, 0.0);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01270, pcb_top);
+    m
+}
+
+fn build_rain_drop() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    let silver = [0.82, 0.86, 0.90, 1.0];
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0145, 0.0008, 0.0170), [0.08, 0.26, 0.56, 1.0], 0.08, 0.56, 0.0);
+    // Interleaved silver rain sensing comb traces
+    for i in 0..7 {
+        let x = -0.0102 + i as f32 * 0.0038;
+        m.append_box(Vec3::new(x, pcb_top + 0.00008, 0.0035), Vec3::new(0.00065, 0.00008, 0.0110), silver, 0.92, 0.20, 0.0);
+    }
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01270, pcb_top);
+    m
+}
+
+fn build_ds3231_rtc() -> CpuMesh {
+    let mut m = CpuMesh::default();
+    let pcb_top = 0.0016;
+    m.append_box(Vec3::new(0.00127, 0.0008, 0.0), Vec3::new(0.0110, 0.0008, 0.0175), [0.08, 0.22, 0.58, 1.0], 0.08, 0.56, 0.0);
+    // CR2032 silver coin battery cell
+    append_cylinder_y(&mut m, Vec3::new(0.00127, pcb_top + 0.0022, 0.0042), 0.0096, 0.0034, 28, [0.84, 0.86, 0.90, 1.0], 0.94, 0.18);
+    // DS3231 SOIC-16 chip
+    m.append_box(Vec3::new(-0.0032, pcb_top + 0.00085, -0.0080), Vec3::new(0.0036, 0.00085, 0.0024), [0.08, 0.09, 0.10, 1.0], 0.10, 0.45, 0.0);
+    append_pin_header_row(&mut m, &[-0.00254, 0.0, 0.00254, 0.00508], -0.01270, pcb_top);
     m
 }

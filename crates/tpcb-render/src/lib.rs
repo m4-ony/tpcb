@@ -601,6 +601,22 @@ impl ViewportRenderer {
                     scene.append_transformed(&horn, Mat4::from_rotation_translation(horn_rot, pivot), None);
                 }
 
+                if inst.comp_id == "joystick-ky023" {
+                    let tilt_x = if inst.pressed { 12.0_f32.to_radians() } else { 0.0 };
+                    let stick_rot = rot * Quat::from_euler(glam::EulerRot::XYZ, 0.0, 0.0, -tilt_x);
+                    let pivot = pos + rot * Vec3::new(0.0, 0.0080, 0.0020);
+                    let stick = models::build_joystick_stick(inst.pressed);
+                    scene.append_transformed(&stick, Mat4::from_rotation_translation(stick_rot, pivot), None);
+                }
+
+                if inst.comp_id == "potentiometer-10k" {
+                    let val = inst.value.clamp(0.0, 1.0);
+                    let knob_rot = rot * Quat::from_rotation_y(((0.5 - val) * 270.0).to_radians());
+                    let pivot = pos + rot * Vec3::new(0.0, 0.0128, 0.0);
+                    let knob = models::build_potentiometer_knob();
+                    scene.append_transformed(&knob, Mat4::from_rotation_translation(knob_rot, pivot), None);
+                }
+
                 if p.selected_component == Some(inst.instance_id) {
                     let hb = picking::component_hitbox(&inst.comp_id, inst.position, inst.rotation_deg);
                     scene.append_hitbox_outline(&hb);
@@ -620,12 +636,16 @@ impl ViewportRenderer {
                             if *instance_id == inst.instance_id && pin_id == &cpin.id
                         );
                         let (pcol, pem) = if hovered || pending {
-                            ([1.0, 0.88, 0.25, 1.0], 1.4)
+                            ([1.0, 0.88, 0.28, 1.0], 1.4)
                         } else {
-                            ([0.35, 0.78, 0.98, 1.0], 0.25)
+                            match cpin.role {
+                                tpcb_core::PinRole::Vcc => ([0.95, 0.58, 0.18, 1.0], 0.2),
+                                tpcb_core::PinRole::Gnd => ([0.45, 0.48, 0.54, 1.0], 0.05),
+                                _ => ([0.26, 0.80, 0.42, 1.0], 0.12),
+                            }
                         };
-                        let h = if hovered || pending { 0.00072 } else { 0.00044 };
-                        scene.append_box(wp, Vec3::splat(h), pcol, 0.3, 0.3, pem);
+                        let h = if hovered || pending { 0.00072 } else { 0.00046 };
+                        scene.append_box(wp, Vec3::splat(h), pcol, 0.2, 0.3, pem);
                     }
                 }
             }
@@ -904,8 +924,9 @@ mod tests {
         let assets_dir = workspace_root.join("assets");
         let registry = AssetRegistry::load_or_init(&assets_dir).expect("load_or_init assets");
         assert_eq!(registry.boards.len(), 6);
-        assert_eq!(registry.components.len(), 14);
+        assert_eq!(registry.components.len(), 31);
 
+        let fallback = models::build_component_mesh("__unknown__", false);
         for id in registry.boards.keys() {
             let mesh = models::build_board_mesh(id);
             assert!(!mesh.vertices.is_empty(), "board {id} has vertices");
@@ -915,6 +936,16 @@ mod tests {
             let mesh = models::build_component_mesh(id, false);
             assert!(!mesh.vertices.is_empty(), "comp {id} has vertices");
             assert!(!mesh.indices.is_empty(), "comp {id} has indices");
+            if id != "led-red" {
+                let same_as_fallback = mesh.vertices.len() == fallback.vertices.len()
+                    && mesh.indices.len() == fallback.indices.len()
+                    && mesh
+                        .vertices
+                        .iter()
+                        .zip(&fallback.vertices)
+                        .all(|(a, b)| a.pos == b.pos && a.color == b.color);
+                assert!(!same_as_fallback, "comp {id} fell back to generic LED mesh");
+            }
         }
 
         let examples_dir = workspace_root.join("examples");
@@ -964,6 +995,7 @@ mod tests {
             "led-yellow",
             "led-rgb",
             "button",
+            "joystick-ky023",
             "resistor-220",
             "oled-ssd1306",
             "servo-sg90",

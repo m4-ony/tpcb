@@ -1,0 +1,94 @@
+{
+    "id":  "bh1750",
+    "name":  "BH1750 Lux Light",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "scl",
+                     "name":  "SCL",
+                     "role":  "scl",
+                     "anchor":  "scl"
+                 },
+                 {
+                     "id":  "sda",
+                     "name":  "SDA",
+                     "role":  "sda",
+                     "anchor":  "sda"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  3.3,
+                "forward_current_ma":  0.2,
+                "color":  [
+                              0.1,
+                              0.44,
+                              0.78
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "gnd":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.00508
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "scl":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.00508
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "sda":  {
+                                "pos":  [
+                                            0.00508,
+                                            0.0046,
+                                            -0.00508
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.00508
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

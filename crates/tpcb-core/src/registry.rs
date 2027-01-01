@@ -116,6 +116,7 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
         default_led("led-yellow", "LED Yellow (5mm)", [1.0, 0.85, 0.14]),
         default_led_rgb(),
         default_button(),
+        default_joystick(),
         default_resistor(),
         default_oled(),
         default_servo(),
@@ -124,6 +125,100 @@ pub fn ensure_default_assets(assets_dir: &Path) -> Result<()> {
         default_dht22(),
         default_hcsr04(),
         default_relay(),
+        default_sensor("bme280", "BME280 Temp/Hum/Press", [0.42, 0.16, 0.62], 3.3, 1.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00508, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("bmp280", "BMP280 Barometer", [0.24, 0.22, 0.68], 3.3, 1.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00508, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("ds18b20", "DS18B20 Temp Probe", [0.16, 0.17, 0.20], 3.3, 1.5, &[
+            ("gnd", "GND", PinRole::Gnd, [-0.00254, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+            ("dq", "DQ", PinRole::Signal, [0.0, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+            ("vdd", "VDD", PinRole::Vcc, [0.00254, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+        ]),
+        default_sensor("pir-hcsr501", "PIR HC-SR501 Motion", [0.14, 0.56, 0.24], 5.0, 65.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("out", "OUT", PinRole::Signal, [0.0, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("mpu6050", "MPU6050 IMU 6-Axis", [0.08, 0.30, 0.70], 3.3, 3.9, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00508, 0.0046, -0.00762], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [-0.00254, 0.0046, -0.00762], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.0, 0.0046, -0.00762], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00254, 0.0046, -0.00762], [0.0, 1.0, 0.0]),
+            ("int", "INT", PinRole::Signal, [0.00508, 0.0046, -0.00762], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("ldr-photoresistor", "LDR Photoresistor", [0.84, 0.58, 0.18], 3.3, 5.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("ao", "AO", PinRole::Signal, [0.00508, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("bh1750", "BH1750 Lux Light", [0.10, 0.44, 0.78], 3.3, 0.2, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00508, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("vl53l0x", "VL53L0X ToF Laser", [0.50, 0.14, 0.56], 3.3, 19.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00508, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [-0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.0, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00254, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+            ("xshut", "XSHUT", PinRole::Signal, [0.00508, 0.0046, -0.00508], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("mq2-gas", "MQ-2 Gas/Smoke", [0.62, 0.66, 0.72], 5.0, 150.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("ao", "AO", PinRole::Signal, [0.00508, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("mq135-air", "MQ-135 Air Quality", [0.50, 0.58, 0.66], 5.0, 150.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("ao", "AO", PinRole::Signal, [0.00508, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("sound-ky038", "KY-038 Sound Mic", [0.78, 0.16, 0.18], 5.0, 5.0, &[
+            ("ao", "AO", PinRole::Signal, [-0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("vcc", "VCC", PinRole::Vcc, [0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00508, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("ir-obstacle-fc51", "IR Obstacle FC-51", [0.12, 0.34, 0.74], 3.3, 20.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+            ("out", "OUT", PinRole::Signal, [0.00254, 0.0046, -0.01016], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("soil-moisture", "Soil Moisture Sensor", [0.18, 0.52, 0.34], 3.3, 15.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("ao", "AO", PinRole::Signal, [0.00508, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("rain-drop", "Rain Drop Sensor", [0.12, 0.40, 0.68], 3.3, 15.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("ao", "AO", PinRole::Signal, [0.00508, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+        ]),
+        default_sensor("hall-a3144", "Hall Magnetic (A3144)", [0.22, 0.24, 0.28], 5.0, 9.0, &[
+            ("vcc", "VCC", PinRole::Vcc, [-0.00254, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+            ("gnd", "GND", PinRole::Gnd, [0.0, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+            ("do", "DO", PinRole::Signal, [0.00254, 0.0004, 0.0], [0.0, 0.0, 1.0]),
+        ]),
+        default_sensor("ds3231-rtc", "DS3231 RTC Module", [0.10, 0.26, 0.64], 3.3, 1.5, &[
+            ("gnd", "GND", PinRole::Gnd, [-0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("vcc", "VCC", PinRole::Vcc, [0.0, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("sda", "SDA", PinRole::Sda, [0.00254, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+            ("scl", "SCL", PinRole::Scl, [0.00508, 0.0046, -0.01270], [0.0, 1.0, 0.0]),
+        ]),
     ] {
         write_comp_json(&assets_dir.join("components").join(&comp.id), &comp)?;
     }
@@ -769,6 +864,37 @@ fn default_button() -> ComponentDef {
     }
 }
 
+fn default_joystick() -> ComponentDef {
+    ComponentDef {
+        id: "joystick-ky023".to_string(),
+        name: "Joystick Module (KY-023)".to_string(),
+        category: ComponentCategory::Sensor,
+        model: "procedural".to_string(),
+        pins: vec![
+            ComponentPin { id: "gnd".to_string(), name: "GND".to_string(), role: PinRole::Gnd, anchor: Some("gnd".to_string()) },
+            ComponentPin { id: "vcc".to_string(), name: "+5V".to_string(), role: PinRole::Vcc, anchor: Some("vcc".to_string()) },
+            ComponentPin { id: "vrx".to_string(), name: "VRx".to_string(), role: PinRole::Signal, anchor: Some("vrx".to_string()) },
+            ComponentPin { id: "vry".to_string(), name: "VRy".to_string(), role: PinRole::Signal, anchor: Some("vry".to_string()) },
+            ComponentPin { id: "sw".to_string(), name: "SW".to_string(), role: PinRole::Signal, anchor: Some("sw".to_string()) },
+        ],
+        sim: SimSpec {
+            kind: SimType::Button,
+            forward_voltage: 0.0,
+            forward_current_ma: 0.0,
+            color: [0.16, 0.17, 0.20],
+            glow_intensity: 0.0,
+            resistance_ohm: None,
+        },
+        anchors: BTreeMap::from([
+            ("gnd".to_string(), Anchor { pos: [-0.00508, 0.0046, -0.01270], normal: [0.0, 1.0, 0.0] }),
+            ("vcc".to_string(), Anchor { pos: [-0.00254, 0.0046, -0.01270], normal: [0.0, 1.0, 0.0] }),
+            ("vrx".to_string(), Anchor { pos: [0.0, 0.0046, -0.01270], normal: [0.0, 1.0, 0.0] }),
+            ("vry".to_string(), Anchor { pos: [0.00254, 0.0046, -0.01270], normal: [0.0, 1.0, 0.0] }),
+            ("sw".to_string(),  Anchor { pos: [0.00508, 0.0046, -0.01270], normal: [0.0, 1.0, 0.0] }),
+        ]),
+    }
+}
+
 fn default_resistor() -> ComponentDef {
     ComponentDef {
         id: "resistor-220".to_string(),
@@ -926,5 +1052,44 @@ fn default_relay() -> ComponentDef {
             ("gnd".to_string(), Anchor { pos: [0.0, 0.0038, 0.0127], normal: [0.0, 1.0, 0.0] }),
             ("in".to_string(), Anchor { pos: [0.00254, 0.0038, 0.0127], normal: [0.0, 1.0, 0.0] }),
         ]),
+    }
+}
+
+type SensorPinDef = (&'static str, &'static str, PinRole, [f32; 3], [f32; 3]);
+
+fn default_sensor(
+    id: &str,
+    name: &str,
+    color: [f32; 3],
+    forward_voltage: f32,
+    forward_current_ma: f32,
+    pin_defs: &[SensorPinDef],
+) -> ComponentDef {
+    let mut pins = Vec::with_capacity(pin_defs.len());
+    let mut anchors = BTreeMap::new();
+    for &(pid, pname, role, pos, normal) in pin_defs {
+        pins.push(ComponentPin {
+            id: pid.to_string(),
+            name: pname.to_string(),
+            role,
+            anchor: Some(pid.to_string()),
+        });
+        anchors.insert(pid.to_string(), Anchor { pos, normal });
+    }
+    ComponentDef {
+        id: id.to_string(),
+        name: name.to_string(),
+        category: ComponentCategory::Sensor,
+        model: "procedural".to_string(),
+        pins,
+        sim: SimSpec {
+            kind: SimType::Sensor,
+            forward_voltage,
+            forward_current_ma,
+            color,
+            glow_intensity: 0.25,
+            resistance_ohm: None,
+        },
+        anchors,
     }
 }

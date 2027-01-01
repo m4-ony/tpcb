@@ -1,0 +1,112 @@
+{
+    "id":  "mpu6050",
+    "name":  "MPU6050 IMU 6-Axis",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "vcc",
+                     "name":  "VCC",
+                     "role":  "vcc",
+                     "anchor":  "vcc"
+                 },
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "scl",
+                     "name":  "SCL",
+                     "role":  "scl",
+                     "anchor":  "scl"
+                 },
+                 {
+                     "id":  "sda",
+                     "name":  "SDA",
+                     "role":  "sda",
+                     "anchor":  "sda"
+                 },
+                 {
+                     "id":  "int",
+                     "name":  "INT",
+                     "role":  "signal",
+                     "anchor":  "int"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  3.3,
+                "forward_current_ma":  3.9,
+                "color":  [
+                              0.08,
+                              0.3,
+                              0.7
+                          ],
+                "glow_intensity":  0.25,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "gnd":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0046,
+                                            -0.00762
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "int":  {
+                                "pos":  [
+                                            0.00508,
+                                            0.0046,
+                                            -0.00762
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "scl":  {
+                                "pos":  [
+                                            0,
+                                            0.0046,
+                                            -0.00762
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "sda":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0046,
+                                            -0.00762
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            },
+                    "vcc":  {
+                                "pos":  [
+                                            -0.00508,
+                                            0.0046,
+                                            -0.00762
+                                        ],
+                                "normal":  [
+                                               0,
+                                               1,
+                                               0
+                                           ]
+                            }
+                }
+}

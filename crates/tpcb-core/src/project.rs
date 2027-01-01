@@ -78,6 +78,13 @@ pub struct PlacedComponent {
     pub rotation_deg: f32,
     #[serde(default)]
     pub pressed: bool,
+    /// Normalized interactive value in `0.0..=1.0` (e.g. potentiometer wiper position).
+    #[serde(default = "default_component_value")]
+    pub value: f32,
+}
+
+fn default_component_value() -> f32 {
+    0.5
 }
 
 impl PlacedComponent {
@@ -180,6 +187,7 @@ impl SceneState {
             position,
             rotation_deg: 0.0,
             pressed: false,
+            value: default_component_value(),
         });
         id
     }

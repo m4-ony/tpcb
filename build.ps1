@@ -26,8 +26,57 @@ function Write-Step([string]$Message) {
     Write-Host "[tpcb] $Message" -ForegroundColor Cyan
 }
 
-if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    Write-Error "Cargo wurde nicht im PATH gefunden. Bitte Rust über https://rustup.rs installieren."
+if ($Action -eq "help") {
+    Write-Host "T-PCB Build Tool" -ForegroundColor Yellow
+    Write-Host "  .\build.ps1 run       Startet T-PCB im Debug-Modus (Standard)"
+    Write-Host "  .\build.ps1 run-rel   Startet T-PCB im optimierten Release-Modus"
+    Write-Host "  .\build.ps1 build     Kompiliert alle Crates (Debug)"
+    Write-Host "  .\build.ps1 release   Kompiliert optimiertes Binary (target\release\tpcb-app.exe)"
+    Write-Host "  .\build.ps1 test      Fuehrt alle Tests im Workspace aus"
+    Write-Host "  .\build.ps1 check     Prueft den Code via Clippy"
+    Write-Host "  .\build.ps1 clean     Loescht Build-Artefakte (target/)"
+    exit 0
+}
+
+$cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+if (-not $cargoCmd) {
+    $fallbackCargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
+    if (Test-Path $fallbackCargo) {
+        $env:PATH = "$(Split-Path $fallbackCargo -Parent);$env:PATH"
+        $cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+    }
+}
+
+if (-not $cargoCmd) {
+    if ($Action -eq "run" -or $Action -eq "run-rel") {
+        $debugExe = Join-Path $PSScriptRoot "target\debug\tpcb-app.exe"
+        $releaseExe = Join-Path $PSScriptRoot "target\release\tpcb-app.exe"
+        $exeToRun = $null
+
+        if ($Action -eq "run-rel") {
+            if (Test-Path $releaseExe) {
+                $exeToRun = $releaseExe
+            } elseif (Test-Path $debugExe) {
+                Write-Warning "Cargo ist nicht installiert und kein Release-Binary vorhanden. Starte vorhandenes Debug-Binary..."
+                $exeToRun = $debugExe
+            }
+        } else {
+            if (Test-Path $debugExe) {
+                $exeToRun = $debugExe
+            } elseif (Test-Path $releaseExe) {
+                $exeToRun = $releaseExe
+            }
+        }
+
+        if ($exeToRun) {
+            Write-Warning "Cargo wurde nicht gefunden. Starte vorhandenes Binary ohne Neubau: $exeToRun"
+            Write-Host "[tpcb] Zum Neubauen Rust installieren: https://rustup.rs (oder: winget install Rustlang.Rustup)" -ForegroundColor Yellow
+            & $exeToRun
+            exit $LASTEXITCODE
+        }
+    }
+
+    Write-Error "Cargo wurde nicht gefunden (weder im PATH noch unter %USERPROFILE%\.cargo\bin). Bitte Rust ueber https://rustup.rs (oder: winget install Rustlang.Rustup) installieren."
     exit 1
 }
 
@@ -61,18 +110,8 @@ switch ($Action) {
         Write-Step "Cleaning Cargo Target Directory..."
         cargo clean
     }
-    "help" {
-        Write-Host "T-PCB Build Tool" -ForegroundColor Yellow
-        Write-Host "  .\build.ps1 run       Startet T-PCB im Debug-Modus (Standard)"
-        Write-Host "  .\build.ps1 run-rel   Startet T-PCB im optimierten Release-Modus"
-        Write-Host "  .\build.ps1 build     Kompiliert alle Crates (Debug)"
-        Write-Host "  .\build.ps1 release   Kompiliert optimiertes Binary (target\release\tpcb-app.exe)"
-        Write-Host "  .\build.ps1 test      Führt alle Tests im Workspace aus"
-        Write-Host "  .\build.ps1 check     Prüft den Code via Clippy"
-        Write-Host "  .\build.ps1 clean     Löscht Build-Artefakte (target/)"
-    }
 }
 
-if ($LASTEXITCODE -ne 0) {
+if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

@@ -1,0 +1,112 @@
+{
+  "id": "joystick-ky023",
+  "name": "Joystick Module (KY-023)",
+  "category": "sensor",
+  "model": "procedural",
+  "pins": [
+    {
+      "id": "gnd",
+      "name": "GND",
+      "role": "gnd",
+      "anchor": "gnd"
+    },
+    {
+      "id": "vcc",
+      "name": "+5V",
+      "role": "vcc",
+      "anchor": "vcc"
+    },
+    {
+      "id": "vrx",
+      "name": "VRx",
+      "role": "signal",
+      "anchor": "vrx"
+    },
+    {
+      "id": "vry",
+      "name": "VRy",
+      "role": "signal",
+      "anchor": "vry"
+    },
+    {
+      "id": "sw",
+      "name": "SW",
+      "role": "signal",
+      "anchor": "sw"
+    }
+  ],
+  "sim": {
+    "type": "button",
+    "forward_voltage": 0.0,
+    "forward_current_ma": 0.0,
+    "color": [
+      0.16,
+      0.17,
+      0.2
+    ],
+    "glow_intensity": 0.0,
+    "resistance_ohm": null
+  },
+  "anchors": {
+    "gnd": {
+      "pos": [
+        -0.00508,
+        0.002,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "sw": {
+      "pos": [
+        0.00508,
+        0.002,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vcc": {
+      "pos": [
+        -0.00254,
+        0.002,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vrx": {
+      "pos": [
+        0.0,
+        0.002,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "vry": {
+      "pos": [
+        0.00254,
+        0.002,
+        -0.0127
+      ],
+      "normal": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}

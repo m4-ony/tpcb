@@ -1,0 +1,76 @@
+{
+    "id":  "ds18b20",
+    "name":  "DS18B20 Temp Probe",
+    "category":  "sensor",
+    "model":  "procedural",
+    "pins":  [
+                 {
+                     "id":  "gnd",
+                     "name":  "GND",
+                     "role":  "gnd",
+                     "anchor":  "gnd"
+                 },
+                 {
+                     "id":  "dq",
+                     "name":  "DQ",
+                     "role":  "signal",
+                     "anchor":  "dq"
+                 },
+                 {
+                     "id":  "vdd",
+                     "name":  "VDD",
+                     "role":  "vcc",
+                     "anchor":  "vdd"
+                 }
+             ],
+    "sim":  {
+                "type":  "sensor",
+                "forward_voltage":  3.3,
+                "forward_current_ma":  1.5,
+                "color":  [
+                              0.16,
+                              0.17,
+                              0.2
+                          ],
+                "glow_intensity":  0.2,
+                "resistance_ohm":  null
+            },
+    "anchors":  {
+                    "dq":  {
+                               "pos":  [
+                                           0,
+                                           0.0004,
+                                           0
+                                       ],
+                               "normal":  [
+                                              0,
+                                              0,
+                                              1
+                                          ]
+                           },
+                    "gnd":  {
+                                "pos":  [
+                                            -0.00254,
+                                            0.0004,
+                                            0
+                                        ],
+                                "normal":  [
+                                               0,
+                                               0,
+                                               1
+                                           ]
+                            },
+                    "vdd":  {
+                                "pos":  [
+                                            0.00254,
+                                            0.0004,
+                                            0
+                                        ],
+                                "normal":  [
+                                               0,
+                                               0,
+                                               1
+                                           ]
+                            }
+                }
+}
